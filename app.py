@@ -179,6 +179,8 @@ def state():
            JOIN amenities a ON x.amenity_id=a.id WHERE x.place_id=p.id) amenities,
           (SELECT ROUND(AVG(r.stars),1) FROM reviews r JOIN bookings b ON b.id=r.booking_id
               JOIN slots s ON s.id=b.slot_id WHERE s.place_id=p.id) rating,
+          (SELECT COUNT(r.stars) FROM reviews r JOIN bookings b ON b.id=r.booking_id
+              JOIN slots s ON s.id=b.slot_id WHERE s.place_id=p.id) review_count,
           EXISTS(SELECT 1 FROM favorites f WHERE f.driver_id=%s AND f.place_id=p.id) saved
           FROM places p JOIN users u ON u.id=p.owner_id WHERE {where} ORDER BY p.id""",(uid,*args))
         slots=rows(c,f"""SELECT s.*,EXISTS(SELECT 1 FROM bookings b WHERE b.slot_id=s.id
@@ -224,6 +226,8 @@ def create_place():
     count=number(d.get('count'),1,50)
     opening,closing=number(d.get('opens'),0,23),number(d.get('closes'),1,24)
     require(opening<closing,'Closing time must be after opening time.')
+    space_type=d.get('space_type','private_home')
+    require(space_type in ('private_home','private_garage','gym_fitness','business_visitor','campus','community_venue'),'Choose a valid space type.')
     try:
         lat,lng=float(d['lat']),float(d['lng'])
     except (KeyError,ValueError,TypeError):
@@ -232,9 +236,9 @@ def create_place():
     tags=d.get('tags',[])
     require(isinstance(tags,list) and len(tags)<=20)
     with transaction() as c:
-        c.execute("""INSERT INTO places(owner_id,name,address,lat,lng,hourly_rate,opens,closes)
-            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",(g.user['id'],text('name',80,3),text('address',180,4),
-            lat,lng,number(d.get('rate'),1,10000),opening,closing))
+        c.execute("""INSERT INTO places(owner_id,name,space_type,address,lat,lng,hourly_rate,opens,closes)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(g.user['id'],text('name',80,3),space_type,
+            text('address',180,4),lat,lng,number(d.get('rate'),1,10000),opening,closing))
         pid=c.lastrowid
         for n in range(1,count+1):
             c.execute("INSERT INTO slots(place_id,label) VALUES(%s,%s)",(pid,f'A{n:02}'))
@@ -337,7 +341,7 @@ def change(bid,action):
         return dict(ok=True)
 
 if __name__=='__main__':
-    server=make_server('127.0.0.1',5010,app,threaded=True)
+    server=make_server('127.0.0.1',int(os.getenv('PARKSHARE_PORT','5010')),app,threaded=True)
     server.timeout=.35
     pid=STATE/'web.pid'
     pid.write_text(str(os.getpid()))

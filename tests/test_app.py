@@ -8,11 +8,15 @@ import uuid
 from mysql.connector import DatabaseError
 import db
 
-if not os.getenv('PS_TEST_SOCKET'):
+if not os.getenv('PS_TEST_SOCKET') and not os.getenv('PS_TEST_HOST'):
     pytest.skip('Use python manage.py test (isolated MySQL instance)',allow_module_level=True)
-sock=Path(os.environ['PS_TEST_SOCKET'])
-assert sock.parent.name.startswith('ps-test-') and sock.parent.parent==Path('/private/tmp')
-db.SOCKET=sock
+if os.getenv('PS_TEST_SOCKET'):
+    sock=Path(os.environ['PS_TEST_SOCKET'])
+    assert sock.parent.name.startswith('ps-test-') and sock.parent.parent==Path('/private/tmp')
+    db.SOCKET=sock
+else:
+    db.DB_HOST=os.environ['PS_TEST_HOST']
+    db.DB_PORT=int(os.environ['PS_TEST_PORT'])
 os.environ['DB_PASSWORD']=os.environ['PS_TEST_PASSWORD']
 os.environ['SECRET_KEY']='testing-private-instance-only'
 from app import app
@@ -29,9 +33,11 @@ def check_initial_data():
         assert db.one(c,"SELECT COUNT(*) n FROM users WHERE role='admin'")['n']==1
         for table in ('vehicles','bookings','payments','booking_events','reviews','complaints','favorites'):
             assert db.one(c,'SELECT COUNT(*) n FROM '+table)['n']==0
+        places=db.rows(c,'SELECT space_type FROM places ORDER BY id')
+        assert [p['space_type'] for p in places]==['campus','private_garage','gym_fitness','private_home','community_venue','business_visitor','gym_fitness','business_visitor','private_home']
         inventory=db.rows(c,'SELECT * FROM listing_inventory')
-        assert len(inventory)==len({p['owner_id'] for p in inventory})==3
-        assert sum(p['enabled_bays'] for p in inventory)==15
+        assert len(inventory)==9 and len({p['owner_id'] for p in inventory})==3
+        assert sum(p['enabled_bays'] for p in inventory)==36
 
 def login(role,account=None):
     if role=='driver':
@@ -53,7 +59,9 @@ def test_state():
     c=app.test_client()
     assert c.get('/dashboard').status_code==302
     state=c.get('/api/state').json
-    assert len(state['places'])==3 and 'bookings' not in state
+    assert len(state['places'])==9 and 'bookings' not in state
+    assert state['places'][0]['space_type']=='campus'
+    assert state['places'][0]['review_count']==0
     assert c.post('/api/logout',json={}).status_code==403
     assert post(c,'signup',name='Fake',email='fake@example.org',role='admin',password='long-pass').status_code==403
     assert 'accounts' in login('admin').get('/api/state').json
@@ -134,9 +142,9 @@ def test_role_login_and_isolation():
     places=[]
     for account in ('owner','owner2','owner3'):
         scoped=login('owner',account).get('/api/state').json['places']
-        assert len(scoped)==1
-        places.append(scoped[0]['id'])
-    assert len(set(places))==3
+        assert len(scoped)==3
+        places.extend(p['id'] for p in scoped)
+    assert len(set(places))==9
     assert post(login('owner','owner2'),'places/1',listed=False,rate=18).status_code==403
 
 def test_database_state_guards():

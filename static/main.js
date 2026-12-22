@@ -7,7 +7,7 @@ const money=n=>'₹'+Number(n).toLocaleString('en-IN')
 const dt=s=>new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})
 const clock=h=>h===24?'Midnight':(h%12||12)+(h<12?' am':' pm')
 const section=location.pathname, params=new URLSearchParams(location.search)
-let data,tab=location.hash.slice(1)||(role==='driver'?'find':'overview'),origin=center,located=false,selected=0,map,modalMap,fx,modalFx,timer,charts=[],filter='all',serial=0
+let data,tab=location.hash.slice(1)||(role==='driver'?'find':'overview'),origin=center,located=false,selected=0,map,modalMap,fx,modalFx,timer,charts=[],filter='all',sort='recommended',typeFilter='all',locationFilter='all',serial=0
 let query=JSON.parse(sessionStorage.getItem('yelahankaTrip')||'{"where":"","at":"","hours":"2"}')
 const brand=`<a class="brand" href="/"><img src="/static/logo.svg" width="39" height="39" alt="">ParkShare</a>`
 const pause=`<button type="button" class="pause round" data-pause aria-label="Pause animation">${icon('pause')}</button>`
@@ -53,7 +53,7 @@ function form(title,html,submit,action,id=''){
 function searchBar(home=false){
   return `<form class="search ${home?'homeSearch':''}" data-form="search">
     <label>${icon('map-pin',22)}<span>Where to?<input name="where" list="areas" placeholder="BMSIT or nearby area" value="${esc(query.where)}" maxlength="100" autocomplete="off"></span></label>
-    <datalist id="areas"><option>BMSIT</option><option>Avalahalli</option><option>Nagenahalli</option><option>Yelahanka</option></datalist>
+    <datalist id="areas"><option>BMSIT</option><option>Avalahalli</option><option>Nagenahalli</option><option>Yelahanka</option><option>Koramangala</option><option>Whitefield</option><option>ITPL</option><option>Nallurhalli</option></datalist>
     <label>${icon('calendar-days',21)}<span>Arrival · IST<select name="when"><option value="">Park now</option><option value="later" ${query.at?'selected':''}>Schedule</option></select></span></label>
     <label>${icon('clock-3',21)}<span>Duration<select name="hours">${Array.from({length:24},(_,i)=>`<option value="${i+1}" ${query.hours==i+1?'selected':''}>${i+1} hour${i?'s':''}</option>`).join('')}</select></span></label>
     <button class="primary">${icon('search',20)} ${home?'Find parking':'Search'}</button>
@@ -65,21 +65,22 @@ function landing(){
   const host=role==='owner'?'/dashboard#places':'/auth/owner'
   head.innerHTML=`<div class="wrap nav">${brand}<div class="row">${user?'':`<a class="hostlink" href="${host}">List a space</a>`}<a class="btn dark" href="${user?'/dashboard':'/auth'}">${user?'Dashboard':'Sign in'} ${icon('arrow-up-right',17)}</a></div></div>`
   app.innerHTML=`<section class="hero"><div class="wrap">
-    <div class="intro"><span class="eyebrow">${icon('map-pin',16)} Yelahanka, Bengaluru</span>
-    <h1>Parking near<br><em>BMSIT.</em></h1>
-    <p>Compare nearby spaces and choose a bay before you leave for college.</p></div>
+    <div class="intro"><span class="eyebrow">${icon('map-pin',16)} Bengaluru parking network</span>
+    <h1>Find a space<br><em>that fits.</em></h1>
+    <p>Compare private homes, garages, gyms and business bays across Bengaluru.</p></div>
     <div class="stage"><div id="world" class="world"></div>${pause}</div>
     <div id="search">${searchBar(true)}</div></div></section>
-    <section class="wrap near"><div class="between"><h2>On campus & nearby</h2>
+    <section class="wrap near"><div class="hostBanner"><div class="hostIcon">${icon('house',24)}</div><div><small class="kicker">HOST YOUR SPACE</small><h3>Have an unused driveway or garage?</h3><p>Share it with trusted drivers and earn from every available bay.</p></div><a class="primary" href="${host}">List your space ${icon('arrow-up-right',17)}</a></div><div class="between"><h2>Featured across Bengaluru</h2>
     <a class="textbtn" href="${user?'/dashboard':'/auth/driver'}" data-do="all">View map ${icon('arrow-right')}</a></div>
     <div class="cards" id="popular"></div><p class="muted tiny">Demo spaces only. Campus access and parking permission are not included.</p></section>
     <footer class="wrap between">${brand}<span>Yelahanka · Bengaluru</span></footer>`
   mount($('#world'))
   api('state?public=1').then(d=>{
     data=d
-    $('#popular').innerHTML=d.places.slice(0,3).map((p,i)=>`<button class="popular" data-do="popular" data-id="${p.id}">
-      <div class="illustration art${i}"><img src="/static/car${i}.webp" alt=""><span>${p.free} bays free</span></div>
+    $('#popular').innerHTML=d.places.map((p,i)=>`<button class="popular" data-do="popular" data-id="${p.id}">
+      <div class="illustration art${i%3}"><img src="/static/car${i%3}.webp" alt=""><span>${p.free} bays free</span></div>
       <div class="between"><h3>${esc(p.name)}</h3><b>${money(p.hourly_rate)}/hr</b></div>
+      <div class="listingMeta"><span>${typeLabel(p)}</span>${rating(p)}</div>
       <p>${icon('map-pin',15)} ${esc(p.address)}</p></button>`).join('')||empty('No spaces are listed right now.')
   }).catch(handle)
 }
@@ -136,26 +137,34 @@ function distance(p){return dist(p)<1?Math.round(dist(p)*1000)+' m':dist(p).toFi
 function placeTitle(p){
   return `<div><h3>${esc(p.name)}</h3><p class="muted">${esc(p.address)}</p></div>`
 }
+const typeLabel=p=>({private_home:'Private home',private_garage:'Private garage',gym_fitness:'Gym / fitness',business_visitor:'Business visitor',campus:'Campus / institute',community_venue:'Community venue'}[p.space_type]||'Parking space')
+const areaLabel=p=>{const a=p.address.toLowerCase();return a.includes('koramangala')?'Koramangala':a.includes('whitefield')||a.includes('itpl')?'Whitefield':a.includes('avalahalli')?'Avalahalli':a.includes('nagenahalli')?'Nagenahalli':'Yelahanka'}
+function rating(p){return p.rating?`<span class="rating"><b>&#9733; ${Number(p.rating).toFixed(1)}</b> · ${p.review_count} review${p.review_count===1?'':'s'}</span>`:'<span class="rating new">New · no reviews</span>'}
 function available(p){return p.open&&p.listed&&p.moderation==='approved'&&p.free>0}
 function results(){
   const q=query.where.trim().toLowerCase().replace('bangalore','bengaluru')
   const localAreas=['bengaluru','yelahanka','yelahanka, bengaluru']
-  return data.places.filter(p=>(tab!=='saved'||p.saved)&&(localAreas.includes(q)&&local(coords(p))||[p.name,p.address,p.amenities].join(' ').toLowerCase().includes(q)))
-    .sort((a,b)=>Number(available(b))-Number(available(a))||dist(a)-dist(b))
+  const list=data.places.filter(p=>(typeFilter==='all'||p.space_type===typeFilter)&&(locationFilter==='all'||areaLabel(p)===locationFilter)&&(tab!=='saved'||p.saved)&&(localAreas.includes(q)&&local(coords(p))||[p.name,p.address,p.amenities,p.space_type].join(' ').toLowerCase().includes(q)))
+  return list.sort((a,b)=>sort==='price-low'?a.hourly_rate-b.hourly_rate:sort==='price-high'?b.hourly_rate-a.hourly_rate:sort==='rating'?(b.rating||0)-(a.rating||0)||b.review_count-a.review_count:Number(available(b))-Number(available(a))||dist(a)-dist(b))
 }
 function driver(){
   const list=results()
   if(!list.some(p=>p.id===selected))selected=list[0]?.id
   const p=find(selected)
-  app.innerHTML=`<div class="wrap browse"><div class="between"><h1>${tab==='saved'?'Saved spaces':'Find parking'}</h1>
+  app.innerHTML=`<div class="wrap browse"><div class="browseIntro"><div><small class="kicker">PARKSHARE · YELAHANKA</small><h1>${tab==='saved'?'Saved spaces':'Find your parking spot'}</h1><p>Stay flexible with trusted spaces hosted by local owners.</p></div><div class="browseTrust"><span>${icon('shield-check',17)} Verified spaces</span><span>${icon('heart',17)} Save favourites</span></div></div>
     ${button('locate',located?'Using my location':'Near me','locate-fixed','soft')}</div>
     ${searchBar()}
-    <div class="browsegrid"><div><div class="between sub"><b>${list.length} spaces</b>
+     <div class="filterbar"><span class="filterLabel">Neighbourhood</span>${['all','Yelahanka','Nagenahalli','Avalahalli','Koramangala','Whitefield'].map(id=>button('locationfilter',id==='all'?'All areas':id,'',locationFilter===id?'active':'',id)).join('')}</div>
+     <div class="filterbar"><span class="filterLabel">Hosted space</span>${[['all','All spaces'],['private_home','Private homes'],['private_garage','Private garages'],['gym_fitness','Gyms / fitness'],['business_visitor','Business visitor'],['campus','Campus'],['community_venue','Community venues']].map(([id,label])=>button('typefilter',label,'',typeFilter===id?'active':'',id)).join('')}</div>
+     <div class="browsegrid"><div><div class="between sub"><b>${list.length} spaces</b>
     <span>From ${located?'your location':'BMSIT'} ${query.where?button('clear','Clear','','link'):''}</span></div>
+     <div class="sortbar"><span>Sort by</span><select name="sort" aria-label="Sort parking spaces"><option value="recommended" ${sort==='recommended'?'selected':''}>Recommended</option><option value="price-low" ${sort==='price-low'?'selected':''}>Price: low to high</option><option value="price-high" ${sort==='price-high'?'selected':''}>Price: high to low</option><option value="rating" ${sort==='rating'?'selected':''}>Top rated</option></select></div>
     <div class="results">${list.map(p=>`<article class="space ${selected===p.id?'picked':''}" data-do="focus" data-id="${p.id}">
-    <div class="between">${placeTitle(p)}<button aria-label="Save parking space" class="round ${p.saved?'heart':''}" data-do="favorite" data-id="${p.id}">${icon('heart')}</button></div>
+    <div class="spacePhoto art${p.id%3}"><img src="/static/car${p.id%3}.webp" alt=""><span>${typeLabel(p)}</span><button aria-label="Save parking space" class="round ${p.saved?'heart':''}" data-do="favorite" data-id="${p.id}">${icon('heart')}</button></div>
+    <div class="between">${placeTitle(p)}<b class="spacePrice">${money(p.hourly_rate)}<small>/hr</small></b></div>
     <div class="tags">${icon('navigation',15)} ${distance(p)} ${p.rating?' · ★ '+p.rating:''} · ${esc(p.amenities||'Standard')}</div>
-    <div class="between"><div><b>${money(p.hourly_rate)}</b> / hr <small class="${available(p)?'green':'muted'}">${p.open?p.free+' bays free':'Closed'}</small></div>
+     <div class="metaLine">${rating(p)} · ${typeLabel(p)}</div>
+     <div class="between"><div><b>${money(p.hourly_rate)}</b> / hr <small class="${available(p)?'green':'muted'}">${p.open?p.free+' bays free':'Closed'}</small></div>
     ${button('detail','View space','arrow-up-right','soft',p.id)}</div></article>`).join('')||empty('No matches. Try another destination or save a space.')}</div></div>
     <div class="mapframe"><div id="map"></div><div id="mapcard"></div></div></div>
     <p class="tiny muted">Demo spaces in Yelahanka · Times in IST · Distances are straight-line estimates</p></div>`
@@ -313,7 +322,7 @@ function setPin({lat,lng}){
   $('[name=lat]').value=lat;$('[name=lng]').value=lng
 }
 function add(){
-  openDialog(form('List your space',`<div class="pair"><label>Listing name<input name="name" required minlength="3" maxlength="80" placeholder="Garden Garage"></label><label>Street / area<input name="address" required minlength="4" maxlength="180" placeholder="Main Road, Yelahanka"></label></div>
+  openDialog(form('List your space',`<div class="pair"><label>Listing name<input name="name" required minlength="3" maxlength="80" placeholder="Shankar's Villa A12"></label><label>Hosted space<select name="space_type"><option value="private_home">Private home driveway</option><option value="private_garage">Private garage</option><option value="gym_fitness">Gym / fitness</option><option value="business_visitor">Business visitor</option><option value="campus">Campus / institute</option><option value="community_venue">Community venue</option></select></label></div><label>Street / area<input name="address" required minlength="4" maxlength="180" placeholder="Main Road, Yelahanka"></label>
     <div><div class="between"><b id="pin">Click the map to drop a pin</b>${button('locate','Locate me','locate-fixed','link')}</div><div id="newMap"></div>
     <input type="hidden" name="lat"><input type="hidden" name="lng"></div>
     <div class="pair"><label>Bays<input type="number" name="count" required min="1" max="50" value="2"></label><label>Hourly rate (₹)<input name="rate" type="number" required min="1" max="10000" value="35"></label>
@@ -362,6 +371,8 @@ async function action(type,id,btn){
   if(type==='password'){let input=$('[name=password]');input.type=input.type==='text'?'password':'text';return}
   if(type==='reload')return refresh()
   if(type==='clear'){query.where='';return search()}
+  if(type==='typefilter'){typeFilter=id;return driver()}
+  if(type==='locationfilter'){locationFilter=id;return driver()}
   if(type==='locate')return locationRequest()
   if(type==='focus')return focus(id)
   if(type==='detail')return detail(find(id))
@@ -441,6 +452,7 @@ document.addEventListener('submit',async e=>{
   finally{b.disabled=false}
 })
 document.addEventListener('change',e=>{
+  if(e.target.name==='sort'){sort=e.target.value;driver();return}
   if(e.target.name==='when'){
     const f=e.target.form,on=!!e.target.value
     $('.later',f).hidden=!on
