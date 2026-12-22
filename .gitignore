@@ -1,0 +1,11 @@
+.env
+.runtime/
+.venv/
+Demo Logins.txt
+__pycache__/
+.pytest_cache/
+.DS_Store
+node_modules/
+test-results/
+
+/ParkShare-source.zip

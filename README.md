@@ -1,0 +1,50 @@
+# ParkShare
+
+A DBMS mini project for booking privately owned parking spaces. The service runs at [127.0.0.1:5010](http://127.0.0.1:5010) on a Mac. Listings, payments and historical data are fictional. Use test vehicle numbers.
+
+## Start here
+
+1. Double-click **Start ParkShare.command**. Open the local link above.
+2. Open **Demo Logins.txt** locally for the generated driver, owner and administrator credentials. Sign in with the email and password for one role. To show multiple sessions side by side, use separate browser profiles.
+3. Use **Stop ParkShare.command** to stop the web and database servers. Restarting preserves data.
+
+The launchers expect Python 3.11 or newer and MySQL server and client tools on the Mac PATH. The first start installs Python packages into `.venv`, initializes a socket-only server under `.runtime` and seeds `parkshare_db`. It needs no system MySQL account. The frontend modules, font, icons and local streets are bundled. WebGL 2 enables animated cars. Static renders cover browsers without WebGL.
+
+## Demonstration
+
+1. **Owner** → My spaces → List a space. Drop a map pin in Manipal, enter a rate and the number of parking bays. For full-day access, use opening hour 0 and closing hour 24. Submit the listing.
+2. **Admin** → Listings → Approve. The space now appears to drivers. A paused listing retains existing tickets. Overview charts are based on committed payment and reservation records. Issues contains driver reports.
+3. **Driver** → Find parking. Try Tiger Circle or use Near me with location permission. Choose Park now and a duration. The map shows hourly rates. Select a marker, choose a free bay, enter a test plate, then confirm the simulated payment.
+4. Choose Directions to see the approximate local route. Use Check in to see the entrance animation. Check out to release the bay. Review a completed visit or report an issue. Print the receipt from My trips. For a refund demo, cancel a separate reservation before checking in.
+5. Inspect the owner or admin Overview. Refresh to see the latest arrival or exit. The dashboard checks for changes every 30 seconds while visible. Each active entry and completed visit can be inspected from Bookings.
+
+Sign-up creates drivers and owners. The first administrator is provisioned at installation. The auth page's colour buttons customize the display model. Prices are in INR and hours use India Standard Time.
+
+## SQL and tests
+
+Double-click **ParkShare SQL.command** while running. The reports run first, then you can try these queries in the MySQL console.
+
+```sql
+SHOW TABLES;
+SHOW CREATE TABLE bookings;
+SELECT * FROM daily_sales ORDER BY day DESC LIMIT 10;
+CALL available_slots(1,NOW(),NOW()+INTERVAL 2 HOUR);
+```
+
+- [Database design, ER diagram and normal forms](docs/DATABASE.md)
+- [Map coverage, routing and credits](docs/MAP.md)
+- [Schema](sql/01_schema.sql) · [Triggers, views and procedure](sql/02_logic.sql) · [Queries](sql/03_reports.sql)
+
+From this folder run `.venv/bin/python manage.py test` for the MySQL integration tests. They start a disposable socket-only database in a temporary directory. They do not use the demonstration records. For startup diagnostics see `.runtime/app.log` and `.runtime/mysql.log`.
+
+## Implementation
+
+- `app.py` contains Flask sessions, role gates, validation, discovery and transactional reservations.
+- `manage.py` handles provisioning, version checks, tests and process lifecycle. `db.py` provides transactions. `seed.py` supplies sample records.
+- `templates/index.html` and `static/main.js` provide responsive views and user actions. `static/world.js` builds original 3D models with Three.js. `static/map.js` draws the map and calculates local routes.
+- Libraries in `static/vendor` include Three.js, Leaflet, Chart.js, Lucide and Plus Jakarta Sans. Their licenses are included. No JavaScript build step is needed.
+
+## Scope
+
+This is a local teaching application. The sample addresses are not permission to park. Payments and occupancy are simulated through user actions. The map preview omits traffic and turn restrictions. Keep `.env`, `Demo Logins.txt`, `.venv` and `.runtime` out of submissions. A fresh source copy generates its own credentials. The development server binds only to the local computer.
+
