@@ -8,7 +8,7 @@ const dt=s=>new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour
 const clock=h=>h===24?'Midnight':(h%12||12)+(h<12?' am':' pm')
 const section=location.pathname, params=new URLSearchParams(location.search)
 let data,tab=location.hash.slice(1)||(role==='driver'?'find':'overview'),origin=center,located=false,selected=0,map,modalMap,fx,modalFx,timer,charts=[],filter='all',serial=0
-let query=JSON.parse(sessionStorage.getItem('trip')||'{"where":"","at":"","hours":"2"}')
+let query=JSON.parse(sessionStorage.getItem('yelahankaTrip')||'{"where":"","at":"","hours":"2"}')
 const brand=`<a class="brand" href="/"><img src="/static/logo.svg" width="39" height="39" alt="">ParkShare</a>`
 const pause=`<button type="button" class="pause round" data-pause aria-label="Pause animation">${icon('pause')}</button>`
 const world=import('./world.js')
@@ -52,8 +52,8 @@ function form(title,html,submit,action,id=''){
 }
 function searchBar(home=false){
   return `<form class="search ${home?'homeSearch':''}" data-form="search">
-    <label>${icon('map-pin',22)}<span>Where to?<input name="where" list="areas" placeholder="Search for a destination" value="${esc(query.where)}" maxlength="100" autocomplete="off"></span></label>
-    <datalist id="areas"><option>Manipal</option><option>Udupi</option><option>Tiger Circle</option><option>MIT</option></datalist>
+    <label>${icon('map-pin',22)}<span>Where to?<input name="where" list="areas" placeholder="BMSIT or nearby area" value="${esc(query.where)}" maxlength="100" autocomplete="off"></span></label>
+    <datalist id="areas"><option>BMSIT</option><option>Avalahalli</option><option>Nagenahalli</option><option>Yelahanka</option></datalist>
     <label>${icon('calendar-days',21)}<span>Arrival · IST<select name="when"><option value="">Park now</option><option value="later" ${query.at?'selected':''}>Schedule</option></select></span></label>
     <label>${icon('clock-3',21)}<span>Duration<select name="hours">${Array.from({length:24},(_,i)=>`<option value="${i+1}" ${query.hours==i+1?'selected':''}>${i+1} hour${i?'s':''}</option>`).join('')}</select></span></label>
     <button class="primary">${icon('search',20)} ${home?'Find parking':'Search'}</button>
@@ -62,55 +62,60 @@ function searchBar(home=false){
 }
 function landing(){
   document.body.className='landing'
-  const host=role==='owner'?'/dashboard#places':'/auth?role=owner'
-  head.innerHTML=`<div class="wrap nav">${brand}<nav><a href="#search">Find parking</a><a href="#how">How it works</a><a href="#host">List your space</a></nav><a class="btn dark" href="${user?'/dashboard':'/auth'}">${user?'Dashboard':'Sign in'} ${icon('arrow-up-right',17)}</a></div>`
+  const host=role==='owner'?'/dashboard#places':'/auth/owner'
+  head.innerHTML=`<div class="wrap nav">${brand}<div class="row">${user?'':`<a class="hostlink" href="${host}">List a space</a>`}<a class="btn dark" href="${user?'/dashboard':'/auth'}">${user?'Dashboard':'Sign in'} ${icon('arrow-up-right',17)}</a></div></div>`
   app.innerHTML=`<section class="hero"><div class="wrap">
-    <div class="intro"><span class="eyebrow">${icon('map-pin',16)} Manipal &amp; Udupi</span>
-    <h1>Less circling.<br><em>More parking.</em></h1>
-    <p>Find a spot near your destination or earn from a space sitting empty.</p></div>
+    <div class="intro"><span class="eyebrow">${icon('map-pin',16)} Yelahanka, Bengaluru</span>
+    <h1>Parking near<br><em>BMSIT.</em></h1>
+    <p>Compare nearby spaces and choose a bay before you leave for college.</p></div>
     <div class="stage"><div id="world" class="world"></div>${pause}</div>
     <div id="search">${searchBar(true)}</div></div></section>
-    <section class="wrap near"><div class="between"><div><small class="kicker">EXPLORE THE AREA</small><h2>Popular parking spots</h2></div>
-    <a class="textbtn" href="${user?'/dashboard':'/auth'}" data-do="all">View all ${icon('arrow-right')}</a></div>
-    <div class="cards" id="popular"></div><p class="muted tiny">Classroom demo · Fictional listings and simulated payments</p></section>
-    <section class="wrap near" id="how"><h2>How it works</h2><div class="cards">${[
-      ['map','Find your spot','Search a destination or use your location to compare hourly rates and open bays.'],
-      ['calendar-check','Reserve a bay','Choose an arrival time and vehicle, then confirm with a simulated payment.'],
-      ['navigation','Arrive and park','Open directions, check in at your bay and release it when you leave.']
-    ].map(([ic,t,d])=>`<article class="panel step">${icon(ic,29)}<h3>${t}</h3><p>${d}</p></article>`).join('')}</div></section>
-    <section class="wrap host" id="host"><div><h2>Have a space to share?</h2><p>Set your hours, choose a rate and manage every arrival.</p></div><a class="btn primary" href="${host}">List your space ${icon('arrow-up-right')}</a></section>
-    <footer class="wrap between">${brand}<span>ParkShare · Manipal & Udupi</span></footer>`
+    <section class="wrap near"><div class="between"><h2>On campus & nearby</h2>
+    <a class="textbtn" href="${user?'/dashboard':'/auth/driver'}" data-do="all">View map ${icon('arrow-right')}</a></div>
+    <div class="cards" id="popular"></div><p class="muted tiny">Demo spaces only. Campus access and parking permission are not included.</p></section>
+    <footer class="wrap between">${brand}<span>Yelahanka · Bengaluru</span></footer>`
   mount($('#world'))
   api('state?public=1').then(d=>{
     data=d
     $('#popular').innerHTML=d.places.slice(0,3).map((p,i)=>`<button class="popular" data-do="popular" data-id="${p.id}">
       <div class="illustration art${i}"><img src="/static/car${i}.webp" alt=""><span>${p.free} bays free</span></div>
       <div class="between"><h3>${esc(p.name)}</h3><b>${money(p.hourly_rate)}/hr</b></div>
-      <p>${icon('map-pin',15)} ${esc(p.address)}</p></button>`).join('')
+      <p>${icon('map-pin',15)} ${esc(p.address)}</p></button>`).join('')||empty('No spaces are listed right now.')
   }).catch(handle)
 }
-let signup=params.get('role')==='owner',joinRole=signup?'owner':'driver'
+
+const loginOptions={
+  driver:{name:'Driver',icon:'car',caption:'Find a bay near BMSIT and manage your trips.',colour:0x214bf7},
+  owner:{name:'Owner',icon:'house',caption:'Manage your spaces, prices and availability.',colour:0x10a277},
+  admin:{name:'Admin',icon:'key-round',caption:'Review listings and manage ParkShare.',colour:0xffad09}
+}
+const requested=section.split('/')[2]||params.get('role')
+const joinRole=Object.hasOwn(loginOptions,requested)?requested:'driver'
+let signup=joinRole!=='admin'&&params.get('mode')==='signup'
 function auth(){
   document.body.className='login'
   head.innerHTML=`<div class="wrap nav">${brand}<a href="/" class="textbtn">${icon('arrow-left',17)}Back home</a></div>`
-  app.innerHTML=`<div class="wrap authgrid"><section class="studio"><small>${icon('parking-square',19)} PARKSHARE GARAGE</small><h1>Your space<br>is waiting.</h1>
-    <div class="world" id="world"></div>${pause}<div class="paint">${['#214bf7','#ffad09','#ff553e','#1baf80'].map((c,i)=>`<button data-do="paint" aria-label="Car colour ${i+1}" style="background:${c}" data-id="${c}"></button>`).join('')}</div></section>
+  app.innerHTML=`<div class="wrap authgrid"><section class="studio"><small>${icon('map-pin',17)} YELAHANKA · BENGALURU</small><h1>${({driver:'Your space<br>is waiting.',owner:'Share your<br>space.',admin:'Admin<br>workspace.'})[joinRole]}</h1>
+    <div class="world" id="world"></div>${pause}</section>
     <section id="account"></section></div>`
-  mount($('#world'),'show')
+  mount($('#world'),'show',loginOptions[joinRole].colour)
   loginForm()
 }
 function loginForm(){
-  $('#account').innerHTML=`<small class="kicker">${signup?'JOIN PARKSHARE':'YOUR ACCOUNT'}</small>
-    <h2>${signup?'Create account':'Welcome back'}</h2>
-    <p>${signup?'Choose how you’ll use ParkShare.':'Sign in as a driver, owner or administrator.'}</p>
+  const selected=loginOptions[joinRole]
+  $('#account').innerHTML=`<div class="roles" aria-label="Account type">${Object.entries(loginOptions).map(([key,r])=>
+    `<a href="/auth/${key}" ${key===joinRole?'aria-current="page"':''}>${icon(r.icon,18)} ${r.name}</a>`).join('')}</div>
+    <h2>${selected.name} ${signup?'sign up':'sign in'}</h2>
+    <p>${selected.caption}</p>
     <form class="stack" data-form="auth">
-    ${signup?`<div class="switch">${['driver','owner'].map(r=>`<label><input type="radio" name="role" value="${r}" ${joinRole===r?'checked':''}><span>${icon(r==='driver'?'car':'house')} ${r==='driver'?'Find parking':'List a space'}</span></label>`).join('')}</div><label>Full name<input name="name" placeholder="Your name" minlength="2" maxlength="70" required></label>`:''}
+    <input type="hidden" name="role" value="${joinRole}">
+    ${signup?`<label>Full name<input name="name" placeholder="Your name" minlength="2" maxlength="70" autocomplete="name" required></label>`:''}
     <label>Email address<input type="email" name="email" placeholder="you@example.com" autocomplete="email" required></label>
-    <label>Password<div class="pw"><input type="password" name="password" autocomplete="${signup?'new':'current'}-password" placeholder="At least 8 characters" minlength="8" maxlength="128" required><button type="button" aria-label="Show or hide password" data-do="password">${icon('eye')}</button></div></label>
-    <button class="primary">${signup?'Create account':'Sign in'} ${icon('arrow-right')}</button></form>
-    <p>${signup?'Already a member?':'New to ParkShare?'} ${button('switch',signup?'Sign in':'Create an account','','link')}</p>
-    <div class="note">${icon('key-round',17)} Demo credentials are in <strong>Demo Logins.txt</strong> in the project folder.</div>`
+    <label>Password<div class="pw"><input type="password" name="password" autocomplete="${signup?'new':'current'}-password" placeholder="${signup?'At least 8 characters':'Enter your password'}" minlength="8" maxlength="128" required><button type="button" aria-label="Show or hide password" data-do="password">${icon('eye')}</button></div></label>
+    <button class="primary">${signup?'Create '+joinRole+' account':'Sign in as '+joinRole} ${icon('arrow-right')}</button></form>
+    ${joinRole==='admin'?'':`<p>${signup?'Already registered?':'New here?'} <a class="link" href="/auth/${joinRole}${signup?'':'?mode=signup'}">${signup?'Sign in':'Sign up as '+joinRole}</a></p>`}`
 }
+
 const tabs={
  driver:[['find','Find parking','search'],['bookings','My trips','ticket'],['saved','Saved','heart']],
  owner:[['overview','Overview','layout-dashboard'],['places','My spaces','parking-square'],['bookings','Bookings','calendar-days']],
@@ -133,8 +138,9 @@ function placeTitle(p){
 }
 function available(p){return p.open&&p.listed&&p.moderation==='approved'&&p.free>0}
 function results(){
-  const q=query.where.trim().toLowerCase()
-  return data.places.filter(p=>(tab!=='saved'||p.saved)&&[p.name,p.address,p.amenities].join(' ').toLowerCase().includes(q))
+  const q=query.where.trim().toLowerCase().replace('bangalore','bengaluru')
+  const localAreas=['bengaluru','yelahanka','yelahanka, bengaluru']
+  return data.places.filter(p=>(tab!=='saved'||p.saved)&&(localAreas.includes(q)&&local(coords(p))||[p.name,p.address,p.amenities].join(' ').toLowerCase().includes(q)))
     .sort((a,b)=>Number(available(b))-Number(available(a))||dist(a)-dist(b))
 }
 function driver(){
@@ -145,14 +151,14 @@ function driver(){
     ${button('locate',located?'Using my location':'Near me','locate-fixed','soft')}</div>
     ${searchBar()}
     <div class="browsegrid"><div><div class="between sub"><b>${list.length} spaces</b>
-    <span>From ${located?'your location':'Manipal centre'} ${query.where?button('clear','Clear','','link'):''}</span></div>
+    <span>From ${located?'your location':'BMSIT'} ${query.where?button('clear','Clear','','link'):''}</span></div>
     <div class="results">${list.map(p=>`<article class="space ${selected===p.id?'picked':''}" data-do="focus" data-id="${p.id}">
     <div class="between">${placeTitle(p)}<button aria-label="Save parking space" class="round ${p.saved?'heart':''}" data-do="favorite" data-id="${p.id}">${icon('heart')}</button></div>
     <div class="tags">${icon('navigation',15)} ${distance(p)} ${p.rating?' · ★ '+p.rating:''} · ${esc(p.amenities||'Standard')}</div>
     <div class="between"><div><b>${money(p.hourly_rate)}</b> / hr <small class="${available(p)?'green':'muted'}">${p.open?p.free+' bays free':'Closed'}</small></div>
     ${button('detail','View space','arrow-up-right','soft',p.id)}</div></article>`).join('')||empty('No matches. Try another destination or save a space.')}</div></div>
     <div class="mapframe"><div id="map"></div><div id="mapcard"></div></div></div>
-    <p class="tiny muted">Demo listings · Distances are straight-line estimates · Times in IST · Use the layers menu for streets beyond Manipal and Udupi.</p></div>`
+    <p class="tiny muted">Demo spaces in Yelahanka · Times in IST · Distances are straight-line estimates</p></div>`
   map=mapView($('#map'),{origin,places:list,selected,select:id=>focus(id,true)})
   if(p)focus(p.id,true)
 }
@@ -161,7 +167,7 @@ function focus(id,scroll=false){
   $$('.space').forEach(el=>el.classList.toggle('picked',+el.dataset.id===selected))
   if(scroll&&$('.picked'))$('.results').scrollTop=$('.picked').offsetTop
   map.focus(selected)
-  $('#mapcard').innerHTML=`<div class="between">${placeTitle(p)}<b>${money(p.hourly_rate*query.hours)}</b></div>
+  $('#mapcard').innerHTML=`<div class="between">${placeTitle(p)}<b>${money(p.hourly_rate*query.hours)}<small class="total-time">for ${query.hours} hr</small></b></div>
     <div class="row">${button('route','Directions','navigation','soft',p.id)}${button('detail',available(p)?'Reserve':'Details','arrow-right','primary',p.id)}</div>`
 }
 function locationRequest(){
@@ -181,7 +187,7 @@ function route(p){
   const href='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+p.lat+','+p.lng
   openDialog(`<h2>Directions</h2>${placeTitle(p)}<div id="routeMap"></div>
   <p id="estimate">${local(origin)&&local(coords(p))?'Calculating local preview…':'Use Google Maps for this route.'}</p>
-  <p class="muted tiny">${located?'Preview from your location':'Preview from Manipal centre'} · Approximate roads only. This is a fictional destination.</p>
+  <p class="muted tiny">${located?'Preview from your location':'Preview from BMSIT'} · Approximate roads only. This is a fictional destination.</p>
   <a class="btn primary fullbtn" href="${href}" target="_blank" rel="noopener noreferrer">Navigate with Google Maps ${icon('external-link')}</a>`,true)
   modalMap=mapView($('#routeMap'),{origin,target:coords(p),onRoute:r=>{
     if($('#estimate'))$('#estimate').textContent=r?'Approx. '+r.km.toFixed(2)+' km by road':'Local route unavailable. Open Google Maps for directions.'
@@ -235,6 +241,12 @@ function liveView(){
 }
 function bookings(){
   const reports=tab==='reports'
+  if(!data.bookings.length){
+    app.innerHTML=`<div class="wrap dashboard"><h1>${reports?'Reported issues':role==='driver'?'My trips':'Bookings'}</h1>
+      <section class="empty empty-trips">${icon(reports?'flag':'ticket',32)}<h3>${reports?'No reports yet':'No reservations yet'}</h3>
+        ${role==='driver'?'<a class="btn primary" href="#find">Find parking</a>':'<a class="link" href="#places">View spaces</a>'}</section></div>`
+    return
+  }
   const list=data.bookings.filter(b=>reports?b.message:filter==='all'||(filter==='active'?['reserved','parked'].includes(b.status):filter===b.status))
   app.innerHTML=`<div class="wrap dashboard"><div class="between"><h1>${reports?'Reported issues':role==='driver'?'My trips':'Bookings'}</h1>
     ${button('reload','Refresh','refresh-cw','soft')}</div>
@@ -259,6 +271,7 @@ function receipt(b,mode){
 const blueCar=0x254cfa
 function overview(){
   const {bookings:b,places:p,sales}=data
+  if(!b.length)return spaces(true)
   const total=sales.reduce((v,s)=>v+Number(s.revenue),0)
   const parked=b.filter(t=>t.status==='parked').length
   const metrics=[['banknote','Revenue · 14 days',money(total)],['parking-square','Listed spaces',p.filter(v=>v.listed&&v.moderation==='approved').length],
@@ -284,23 +297,23 @@ function overview(){
     options:{...shared,cutout:'72%',plugins:{legend:{position:'bottom',labels:{boxWidth:12}}}}}))
   else $('#breakdown').parentElement.innerHTML=empty('No bookings yet.')
 }
-function spaces(){
+function spaces(summary=false){
   const owner=role==='owner'
-  app.innerHTML=`<div class="wrap dashboard"><div class="between"><h1>${owner?'My spaces':'Listing approvals'}</h1>${owner?button('add','List a space','plus','primary'):button('reload','Refresh','refresh-cw','soft')}</div>
+  app.innerHTML=`<div class="wrap dashboard"><div class="between"><div>${summary?'<small class="kicker">YELAHANKA · BENGALURU</small>':''}<h1>${summary?(owner?'Your parking spaces':'Parking spaces'):(owner?'My spaces':'Listing approvals')}</h1></div>${owner?button('add','List a space','plus','primary'):button('reload','Refresh','refresh-cw','soft')}</div>
   <div class="cards">${[...data.places].sort((a,b)=>(b.moderation==='pending')-(a.moderation==='pending')).map(p=>`<article class="panel listing">
    <div class="between">${status(p.moderation)} <strong>${money(p.hourly_rate)}/hr</strong></div>
-   ${placeTitle(p)}<p>${esc(p.host)} · ${p.slots.length} bays · ${p.listed?'Listed':'Hidden'}</p>
-   <div class="baygrid">${p.slots.map(s=>`<span class="${s.parked?'parked':!s.enabled?'disabled':s.busy?'busy':''}">${s.parked?icon('car',16):s.label}</span>`).join('')}</div>
+   ${placeTitle(p)}<p>${esc(p.host)} · ${p.listed?(p.moderation==='approved'?'Listed':p.moderation==='paused'?'Paused':'Awaiting approval'):'Hidden'}</p>
+   ${summary?`<div class="availability"><span>${icon('parking-square',17)} ${p.slots.filter(s=>s.enabled).length} enabled bays</span><span>${p.opens===0&&p.closes===24?'Open 24 hours':clock(p.opens)+' – '+clock(p.closes)}</span></div>`:`<div class="baygrid">${p.slots.map(s=>`<span class="${s.parked?'parked':!s.enabled?'disabled':s.busy?'busy':''}">${s.parked?icon('car',16):s.label}</span>`).join('')}</div>`}
    <div class="row actions">${owner?button('edit','Manage bays','settings-2','soft',p.id):`${p.moderation!=='approved'?button('approve','Approve','check','primary',p.id):''}${p.moderation!=='paused'?button('block','Pause','pause','quiet',p.id):''}`}
     ${button('route','Map','map-pin','quiet',p.id)}</div></article>`).join('')||empty('Add your first parking space.')}</div>
-    <p class="muted tiny">Bay key · Green car = parked · Yellow = reserved in the next two hours · Grey = disabled</p></div>`
+    ${!summary&&data.bookings.length?'<p class="muted tiny">Green = parked · Yellow = reserved in the next two hours · Grey = disabled</p>':''}</div>`
 }
 function setPin({lat,lng}){
   $('#pin').textContent=lat.toFixed(6)+', '+lng.toFixed(6)
   $('[name=lat]').value=lat;$('[name=lng]').value=lng
 }
 function add(){
-  openDialog(form('List your space',`<div class="pair"><label>Listing name<input name="name" required minlength="3" maxlength="80" placeholder="Garden Garage"></label><label>Street / area<input name="address" required minlength="4" maxlength="180" placeholder="Park Road, Manipal"></label></div>
+  openDialog(form('List your space',`<div class="pair"><label>Listing name<input name="name" required minlength="3" maxlength="80" placeholder="Garden Garage"></label><label>Street / area<input name="address" required minlength="4" maxlength="180" placeholder="Main Road, Yelahanka"></label></div>
     <div><div class="between"><b id="pin">Click the map to drop a pin</b>${button('locate','Locate me','locate-fixed','link')}</div><div id="newMap"></div>
     <input type="hidden" name="lat"><input type="hidden" name="lng"></div>
     <div class="pair"><label>Bays<input type="number" name="count" required min="1" max="50" value="2"></label><label>Hourly rate (₹)<input name="rate" type="number" required min="1" max="10000" value="35"></label>
@@ -336,17 +349,16 @@ async function refresh(){
   ;({overview,bookings,places:spaces,accounts,reports:bookings,find:driver,saved:driver})[tab]()
 }
 function search(){
-  sessionStorage.setItem('trip',JSON.stringify(query))
+  sessionStorage.setItem('yelahankaTrip',JSON.stringify(query))
   if(section==='/')location.assign(user?'/dashboard':'/auth')
   else{selected=0;return refresh()}
 }
 async function action(type,id,btn){
-  if(type==='logout'){await api('logout',{});sessionStorage.clear();return location.assign('/')}
+  if(type==='logout'){await api('logout',{});sessionStorage.removeItem('yelahankaTrip');return location.assign('/')}
   if(type==='close')return modal.close()
-  if(type==='all'){sessionStorage.removeItem('trip');return}
+  if(type==='all'){sessionStorage.removeItem('yelahankaTrip');return}
   if(type==='popular'){query={where:find(id).name,at:'',hours:'2'};return search()}
-  if(type==='paint'){fx?.();return mount($('#world'),'show',parseInt(id.slice(1),16))}
-  if(type==='switch'){signup=!signup;return loginForm()}
+
   if(type==='password'){let input=$('[name=password]');input.type=input.type==='text'?'password':'text';return}
   if(type==='reload')return refresh()
   if(type==='clear'){query.where='';return search()}
@@ -437,7 +449,7 @@ document.addEventListener('change',e=>{
   }
 })
 if(section==='/')landing()
-else if(section==='/auth')auth()
+else if(section==='/auth'||section.startsWith('/auth/'))auth()
 else{
   document.body.className='portal'
   window.addEventListener('hashchange',()=>{modal.close();tab=location.hash.slice(1);filter='all';refresh().catch(handle)})

@@ -5,20 +5,32 @@ A DBMS mini project for booking privately owned parking spaces. The service runs
 ## Start here
 
 1. Double-click **Start ParkShare.command**. Open the local link above.
-2. Open **Demo Logins.txt** locally for the generated driver, owner and administrator credentials. Sign in with the email and password for one role. To show multiple sessions side by side, use separate browser profiles.
+2. Choose **Driver**, **Owner** or **Admin** on the sign-in screen. Select **Sign up as driver** to create the first driver. **Demo Logins.txt** contains three owner logins and one administrator login. Credentials only work under their assigned role. To show multiple sessions side by side, use separate browser profiles.
 3. Use **Stop ParkShare.command** to stop the web and database servers. Restarting preserves data.
 
 The launchers expect Python 3.11 or newer and MySQL server and client tools on the Mac PATH. The first start installs Python packages into `.venv`, initializes a socket-only server under `.runtime` and seeds `parkshare_db`. It needs no system MySQL account. The frontend modules, font, icons and local streets are bundled. WebGL 2 enables animated cars. Static renders cover browsers without WebGL.
 
+## Starting inventory
+
+A new installation starts with 15 bays across three fictional places near BMSIT, Yelahanka in Bengaluru. There are no sample drivers, vehicles, reservations, payments, reviews or reports. The overview initially shows just the spaces. Charts appear as reservations are made.
+
+| Sign-in ID | Property | Bays | Hourly rate |
+|---|---|---:|---:|
+| owner@parkshare.test | BMSIT Campus Parking | 6 | ₹15 |
+| owner2@parkshare.test | Avalahalli Garage | 4 | ₹25 |
+| owner3@parkshare.test | Nagenahalli Court | 5 | ₹20 |
+
+The administrator is admin@parkshare.test. All four passwords are generated locally on a fresh installation. No campus permission is implied. Start and stop preserve the current database. Changing the seed alone does not reset older installations.
+
 ## Demonstration
 
-1. **Owner** → My spaces → List a space. Drop a map pin in Manipal, enter a rate and the number of parking bays. For full-day access, use opening hour 0 and closing hour 24. Submit the listing.
+1. **Owner** → My spaces → List a space. Drop a map pin near BMSIT, enter a rate and the number of parking bays. For full-day access, use opening hour 0 and closing hour 24. Submit the listing.
 2. **Admin** → Listings → Approve. The space now appears to drivers. A paused listing retains existing tickets. Overview charts are based on committed payment and reservation records. Issues contains driver reports.
-3. **Driver** → Find parking. Try Tiger Circle or use Near me with location permission. Choose Park now and a duration. The map shows hourly rates. Select a marker, choose a free bay, enter a test plate, then confirm the simulated payment.
+3. **Driver** → Find parking. Try Avalahalli or use Near me with location permission. Choose Park now and a duration. The map shows hourly rates. Select a marker, choose a free bay, enter a test plate, then confirm the simulated payment.
 4. Choose Directions to see the approximate local route. Use Check in to see the entrance animation. Check out to release the bay. Review a completed visit or report an issue. Print the receipt from My trips. For a refund demo, cancel a separate reservation before checking in.
 5. Inspect the owner or admin Overview. Refresh to see the latest arrival or exit. The dashboard checks for changes every 30 seconds while visible. Each active entry and completed visit can be inspected from Bookings.
 
-Sign-up creates drivers and owners. The first administrator is provisioned at installation. The auth page's colour buttons customize the display model. Prices are in INR and hours use India Standard Time.
+Sign-up creates drivers and owners. The first administrator is provisioned at installation. Prices are in INR and hours use India Standard Time.
 
 ## SQL and tests
 
@@ -26,6 +38,7 @@ Double-click **ParkShare SQL.command** while running. The reports run first, the
 
 ```sql
 SHOW TABLES;
+SELECT * FROM listing_inventory;
 SHOW CREATE TABLE bookings;
 SELECT * FROM daily_sales ORDER BY day DESC LIMIT 10;
 CALL available_slots(1,NOW(),NOW()+INTERVAL 2 HOUR);
@@ -33,7 +46,7 @@ CALL available_slots(1,NOW(),NOW()+INTERVAL 2 HOUR);
 
 - [Database design, ER diagram and normal forms](docs/DATABASE.md)
 - [Map coverage, routing and credits](docs/MAP.md)
-- [Schema](sql/01_schema.sql) · [Triggers, views and procedure](sql/02_logic.sql) · [Queries](sql/03_reports.sql)
+- [Schema](sql/01_schema.sql) · [Triggers, views and procedure](sql/02_logic.sql) · [Queries](sql/03_reports.sql) · [Integrity checks and inventory](sql/04_integrity.sql)
 
 From this folder run `.venv/bin/python manage.py test` for the MySQL integration tests. They start a disposable socket-only database in a temporary directory. They do not use the demonstration records. For startup diagnostics see `.runtime/app.log` and `.runtime/mysql.log`.
 

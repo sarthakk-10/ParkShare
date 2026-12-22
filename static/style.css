@@ -313,3 +313,26 @@ h3{font-size:17px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{body>*:not(dialog),dialog button,.actions,#motion{display:none!important}dialog[open]{position:static;width:100%;box-shadow:none}dialog::backdrop{background:white}}
 
+.hostlink{font-weight:750;font-size:14px;margin-right:14px}
+.hostlink:hover,.roles a:hover{color:var(--blue)}
+.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;background:#eff2fa;border-radius:16px;margin-bottom:28px}
+.roles a{display:flex;justify-content:center;align-items:center;gap:7px;padding:13px 4px;color:var(--sub);font-size:14px;font-weight:750;border-radius:12px}
+.roles [aria-current]{color:var(--blue);background:white;box-shadow:0 3px 9px #202f6014}
+#account .link{font-weight:750}
+.studio .world{bottom:6%}
+.availability{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:16px;margin-top:16px;font-size:13px}
+.availability svg{color:var(--blue)}
+.empty-trips{margin-top:30px;background:white;border-radius:22px}
+.empty-trips h3{margin:14px 0 24px;color:var(--ink)}
+@media(max-width:680px){
+  .hostlink{font-size:12px;margin-right:0}
+  .roles a{font-size:13px;gap:5px}
+  .roles{margin-bottom:20px}
+  .roles svg{width:16px}
+  .landing .nav{gap:8px}
+  .landing .nav .row{gap:8px}
+  .landing .nav .dark{padding:10px 13px}
+}
+@media(max-width:365px){.hostlink{display:none}}
+#mapcard .total-time{display:block;font-size:11px;text-align:right;white-space:nowrap;margin-top:3px;font-weight:600}
+@media(max-width:680px){.studio .world{left:42%}.studio h1{font-size:clamp(22px,6.6vw,28px)}}

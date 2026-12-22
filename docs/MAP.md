@@ -1,15 +1,18 @@
-# ParkShare map
+# BMSIT and Yelahanka map
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The transformed road and water database in `static/manipal.json` is distributed under the same license. The file includes the source timestamp. The original extract was obtained through the [Overpass API](https://overpass-api.de/) using the following query.
+The default starting point is near the BMSIT entrance on Doddaballapur Road in Avalahalli, Yelahanka, Bengaluru. The [college address](https://bmsit.ac.in/contact-details.php) identifies the area. The fictional campus listing is for a classroom exercise and has no affiliation with the institute. Drivers need actual permission before parking anywhere.
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The transformed road, water and campus boundary dataset in `static/yelahanka.json` uses the same license. Its source timestamp is included in the file. The [Overpass API](https://overpass-api.de/) extract used the following query.
 
 ```
-[out:json][timeout:25];
-(way[highway](13.315,74.725,13.375,74.813);
- way[natural=water](13.315,74.725,13.375,74.813););
+[out:json][timeout:40];
+(way[highway](13.088,77.535,13.158,77.616);
+ way[natural=water](13.088,77.535,13.158,77.616);
+ way[amenity~"college|university|parking"](13.125,77.558,13.141,77.580);
+ node[place](13.088,77.535,13.158,77.616););
 out tags geom qt;
 ```
 
-Each entry holds feature class, name, one-way flag, access flag and latitude/longitude pairs. The client draws streets in Leaflet canvas tiles and marks the fictional listings. Near me requests permission for the device's location. Without that permission the origin is Manipal centre. Owner listings save the coordinate the owner selects. Outside the extract the client loads online OSM tiles. An online layer is also selectable on the local map.
+The offline map retains roads, water and the campus outline. Each feature stores class, name, one-way flag, access flag and coordinate pairs. Leaflet draws canvas tiles with a green campus area. Near me asks for device location permission. The map uses online OSM tiles for locations outside the local extract. The online layer can also be selected manually.
 
-The route preview uses A* over connected coordinates with straight-line distance to the destination as its heuristic. Distances are approximate. Dotted connectors show gaps to the nearest mapped nodes. The preview excludes several non-motorable road classes and observes mapped one-way flags. It does not account for all access rules, turns, road closures or traffic. For navigation, the external Google Maps link opens the selected coordinates as a driving destination. No Google Maps key is required.
-
+A* searches the connected road graph using straight-line distance as its heuristic. Dotted connectors indicate gaps from pins to nearby road nodes. The preview excludes several non-motorable road classes and observes mapped one-way flags. It can miss access restrictions, turns, traffic or closures. Google Maps opens separately with the destination coordinates.

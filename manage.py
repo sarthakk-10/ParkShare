@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import mysql.connector as mysql
 from dotenv import dotenv_values
 from db import ROOT, SOCKET, STATE
-from seed import seed
+from seed import ACCOUNTS, seed
 
 URL='http://127.0.0.1:5010'
 os.chdir(ROOT)
@@ -54,7 +54,7 @@ def prepare(folder,root_pw,app_pw,passwords):
         cur.execute("CREATE USER IF NOT EXISTS 'parkshare'@'localhost' IDENTIFIED BY %s",(app_pw,))
         cur.execute("GRANT SELECT,INSERT,UPDATE,DELETE,EXECUTE ON parkshare_db.* TO 'parkshare'@'localhost'")
         cur.execute('CREATE TABLE IF NOT EXISTS migrations (version INT PRIMARY KEY)')
-        for num,file in enumerate(['01_schema.sql','02_logic.sql'],1):
+        for num,file in [(1,'01_schema.sql'),(2,'02_logic.sql'),(4,'04_integrity.sql')]:
             cur.execute('SELECT version FROM migrations WHERE version=%s',(num,))
             if cur.fetchone():
                 continue
@@ -85,7 +85,7 @@ def setup():
     if not (STATE/'seeded').exists():
         if not logins.exists():
             logins.write_text(''.join(f'{role}@parkshare.test  {secrets.token_urlsafe(10)}\n'
-                                      for role in ['driver','owner','admin']))
+                                      for role, _, _ in ACCOUNTS))
         for line in logins.read_text().splitlines():
             email,pw=line.split()
             demo[email.split('@')[0]]=pw
@@ -110,7 +110,7 @@ def test():
         folder=Path(path)
         rp,ap=key(),key()
         try:
-            prepare(folder,rp,ap,{name:'temporary-test' for name in ('driver','owner','admin')})
+            prepare(folder,rp,ap,{name:'temporary-test' for name, _, _ in ACCOUNTS})
             env=dict(os.environ,PS_TEST_SOCKET=str(folder/'mysql.sock'),PS_TEST_PASSWORD=ap)
             return subprocess.call([sys.executable,'-m','pytest','-q'],env=env)
         finally:

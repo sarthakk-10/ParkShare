@@ -1,14 +1,21 @@
--- Select parkshare_db in your SQL client first.
+-- Inventory includes every place even before the first booking.
+SELECT listing,host,hourly_rate,capacity,enabled_bays,moderation FROM listing_inventory ORDER BY place_id;
+SELECT u.name AS owner, COUNT(i.place_id) AS listings, COALESCE(SUM(i.enabled_bays),0) AS enabled_bays
+FROM users u LEFT JOIN listing_inventory i ON i.owner_id=u.id
+WHERE u.role='owner' GROUP BY u.id,u.name ORDER BY u.id;
 CALL available_slots(1,NOW(),NOW()+INTERVAL 2 HOUR);
-SELECT name, SUM(revenue) AS net_inr, SUM(refunds) AS refunded_inr
-FROM daily_sales JOIN places ON places.id=place_id GROUP BY place_id,name ORDER BY net_inr DESC;
-SELECT name, hourly_rate FROM places WHERE hourly_rate < (SELECT AVG(hourly_rate) FROM places);
-SELECT name,ROUND(AVG(stars),1) rating,COUNT(stars) reviews FROM reservations GROUP BY place_id,name;
+SELECT i.listing,COALESCE(SUM(d.revenue),0) AS net_inr,COALESCE(SUM(d.refunds),0) AS refunded_inr
+FROM listing_inventory i LEFT JOIN daily_sales d ON i.place_id=d.place_id
+GROUP BY i.place_id,i.listing ORDER BY net_inr DESC;
+SELECT name,hourly_rate FROM places WHERE hourly_rate<(SELECT AVG(hourly_rate) FROM places);
+SELECT p.name,ROUND(AVG(r.stars),1) AS rating,COUNT(r.stars) AS reviews
+FROM places p LEFT JOIN reservations r ON p.id=r.place_id GROUP BY p.id,p.name;
 SELECT s.place_id,COUNT(*) capacity,SUM(EXISTS(SELECT 1 FROM bookings b
- WHERE b.slot_id=s.id AND b.status='parked' AND NOW() BETWEEN b.starts AND b.ends)) AS parked
+ WHERE b.slot_id=s.id AND b.status='parked' AND b.starts<=NOW() AND NOW()<b.ends)) AS parked
 FROM slots s WHERE enabled GROUP BY s.place_id;
 SELECT booking_id,previous_status,new_status,changed_at FROM booking_events ORDER BY id DESC LIMIT 30;
--- Integrity check. A consistent database returns no rows.
-SELECT a.id,b.id FROM bookings a JOIN bookings b ON a.slot_id=b.slot_id AND a.id<b.id
+-- An overlap on either a vehicle or a bay indicates a conflict.
+SELECT a.id,b.id FROM bookings a JOIN bookings b
+ ON (a.slot_id=b.slot_id OR a.vehicle_id=b.vehicle_id) AND a.id<b.id
  AND a.starts<b.ends AND a.ends>b.starts WHERE a.status IN ('reserved','parked')
  AND b.status IN ('reserved','parked');

@@ -1,9 +1,12 @@
 // Local vector basemap. OSM contributors, ODbL 1.0. See docs/MAP.md.
-export const center=[13.3523,74.7878]
-const labels=[['MANIPAL',13.3522,74.7925],['UDUPI',13.3409,74.747],['Tiger Circle',13.354,74.7865],['MIT',13.3505,74.7928],['Mannapalla Lake',13.3419,74.7888],['Kalsanka',13.345,74.7568],['End Point',13.368,74.7855],['Perampalli',13.3597,74.7697],['Indrali',13.3436,74.7724],['Alevoor',13.3216,74.79],['Kunjibettu',13.3412,74.7615]]
-export const local=([a,b])=>a>13.315&&a<13.375&&b>74.725&&b<74.813
+export const center=[13.133499,77.569746]
+const labels=[['YELAHANKA',13.1007,77.5963],['BMSIT',13.1332,77.5671],
+  ['Avalahalli',13.1369,77.5652],['Nagenahalli',13.1301,77.5745],
+  ['Anantapura',13.115,77.568],['Singanayakanahalli',13.1479,77.5693],
+  ['Puttenahalli',13.1104,77.5808],['Attur Layout',13.0995,77.568]]
+export const local=([a,b])=>a>13.088&&a<13.158&&b>77.535&&b<77.616
 let info
-const get=()=>info??=fetch('/static/manipal.json').then(r=>r.json()).then(d=>{
+const get=()=>info??=fetch('/static/yelahanka.json').then(r=>r.json()).then(d=>{
   const graph=new Map(),roads=[]
   function vertex(p){
     const k=p.join(',')
@@ -13,7 +16,7 @@ const get=()=>info??=fetch('/static/manipal.json').then(r=>r.json()).then(d=>{
   for(let [type,name,one,privateRoad,points] of d.roads){
     const big=/trunk|primary|secondary/.test(type),medium=/tertiary|unclassified/.test(type)
     const small=/footway|steps|path|track|corridor|pedestrian|construction/.test(type)
-    const water=type==='water'
+    const water=type==='water'||type==='campus'
     if(!water&&!small&&!privateRoad){
       let prev
       for(const p of points){
@@ -26,7 +29,7 @@ const get=()=>info??=fetch('/static/manipal.json').then(r=>r.json()).then(d=>{
         prev=v
       }
     }
-    roads.push({name,points,bounds:L.latLngBounds(points),level:water?0:big?4:medium?3:small?1:2})
+    roads.push({type,name,points,bounds:L.latLngBounds(points),level:water?0:big?4:medium?3:small?1:2})
   }
   return {graph,roads:roads.sort((a,b)=>a.level-b.level)}
 })
@@ -38,7 +41,7 @@ function backdrop(map,roads){
       pen.scale(2,2)
       const origin=L.point(tile.x*256,tile.y*256)
       const region=L.latLngBounds(map.unproject(origin.subtract([16,16]),tile.z),map.unproject(origin.add([272,272]),tile.z))
-      pen.fillStyle='#e8ede9';pen.fillRect(0,0,256,256)
+      pen.fillStyle='#edf0ef';pen.fillRect(0,0,256,256)
       pen.lineCap=pen.lineJoin='round'
       const factor=Math.min(4,Math.pow(1.56,tile.z-15))
       const names=[]
@@ -47,7 +50,7 @@ function backdrop(map,roads){
         const coords=r.points.map(p=>map.project(p,tile.z).subtract(origin))
         pen.beginPath()
         for(let v of coords)pen.lineTo(v.x,v.y)
-        if(r.level===0){pen.fillStyle='#a2d6f6';pen.fill();continue}
+        if(r.level===0){pen.fillStyle=r.type==='campus'?'#bee5c9':'#a2d6f6';pen.fill();continue}
         const w=[0,1.5,3.9,6,9][r.level]*factor
         pen.lineWidth=w+1.5;pen.strokeStyle='#d9dfdf';pen.stroke()
         pen.lineWidth=w;pen.strokeStyle=r.level===4?'#ffdfa2':'white';pen.stroke()
@@ -121,7 +124,7 @@ export function mapView(el,{origin=center,places=[],pick,select,selected,target,
       }
       onRoute?.(track)
     }
-  }).catch(()=>{if(!dead)online().addTo(map)})
+  }).catch(()=>{if(!dead){online().addTo(map);onRoute?.(null)}})
   if(!pick)L.marker(origin,{icon:L.divIcon({className:'origin',iconSize:[19,19]})}).addTo(map)
   for(let p of places){
     let m=L.marker([p.lat,p.lng],{title:p.name,icon:L.divIcon({className:'pricepin'+(p.id===selected?' chosen':'')+(!p.free?' full':''),html:'₹'+p.hourly_rate,iconSize:[57,32]})}).addTo(map)
@@ -140,7 +143,12 @@ export function mapView(el,{origin=center,places=[],pick,select,selected,target,
   if(selected&&pins.has(selected))map.panTo(pins.get(selected).getLatLng())
   return {map,drop,destroy(){dead=true;ro.disconnect();map.remove()},focus(id){
     for(const [key,m] of pins)m.getElement()?.classList.toggle('chosen',key===id)
-    if(pins.has(id))map.setView(pins.get(id).getLatLng(),Math.max(15,map.getZoom()))
+    if(pins.has(id)){
+      const zoom=Math.max(15,map.getZoom())
+      const offset=map.getSize().y<505?72:40
+      const anchor=map.project(pins.get(id).getLatLng(),zoom).add([0,offset])
+      map.setView(map.unproject(anchor,zoom),zoom)
+    }
   }}
 }
 

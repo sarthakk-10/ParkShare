@@ -4,6 +4,8 @@ from threading import Barrier
 from pathlib import Path
 from datetime import timedelta
 import pytest
+import uuid
+from mysql.connector import DatabaseError
 import db
 
 if not os.getenv('PS_TEST_SOCKET'):
@@ -19,24 +21,39 @@ app.config.update(TESTING=True)
 def post(client,url,**data):
     return client.post('/api/'+url,json=data,headers={'X-ParkShare':'1'})
 
-def login(role):
+@pytest.fixture(scope='session', autouse=True)
+def check_initial_data():
+    with db.transaction() as c:
+        assert db.one(c,"SELECT COUNT(*) n FROM users WHERE role='driver'")['n']==0
+        assert db.one(c,"SELECT COUNT(*) n FROM users WHERE role='owner'")['n']==3
+        assert db.one(c,"SELECT COUNT(*) n FROM users WHERE role='admin'")['n']==1
+        for table in ('vehicles','bookings','payments','booking_events','reviews','complaints','favorites'):
+            assert db.one(c,'SELECT COUNT(*) n FROM '+table)['n']==0
+        inventory=db.rows(c,'SELECT * FROM listing_inventory')
+        assert len(inventory)==len({p['owner_id'] for p in inventory})==3
+        assert sum(p['enabled_bays'] for p in inventory)==15
+
+def login(role,account=None):
+    if role=='driver':
+        return signup('driver')
+
     client=app.test_client()
-    assert post(client,'login',email=role+'@parkshare.test',password='temporary-test').status_code==200
+    assert post(client,'login',role=role,email=(account or role)+'@parkshare.test',password='temporary-test').status_code==200
     return client
 
 def signup(role):
     c=app.test_client()
-    assert post(c,'signup',email='new'+role+'@example.org',role=role,name='Test User',password='valid-pass').status_code==200
+    assert post(c,'signup',email=uuid.uuid4().hex+'@example.org',role=role,name='Test User',password='valid-pass').status_code==200
     return c
 
 def reserve(client,slot,plate,**extra):
-    return post(client,'book',place=1,slot=slot,plate=plate,hours=2,method='UPI',rate=35,**extra)
+    return post(client,'book',place=1,slot=slot,plate=plate,hours=2,method='UPI',rate=15,**extra)
 
 def test_state():
     c=app.test_client()
     assert c.get('/dashboard').status_code==302
     state=c.get('/api/state').json
-    assert len(state['places'])==8 and 'bookings' not in state
+    assert len(state['places'])==3 and 'bookings' not in state
     assert c.post('/api/logout',json={}).status_code==403
     assert post(c,'signup',name='Fake',email='fake@example.org',role='admin',password='long-pass').status_code==403
     assert 'accounts' in login('admin').get('/api/state').json
@@ -89,7 +106,7 @@ def test_intervals():
 
 def test_moderation():
     c=signup('owner')
-    data=dict(name='Test Street',address='Example street',rate=25,lat=13.35,lng=74.78,count=3,opens=8,closes=19,tags=[1])
+    data=dict(name='Test Street',address='Example street',rate=25,lat=13.131,lng=77.57,count=3,opens=8,closes=19,tags=[1])
     assert post(login('driver'),'places',**data).status_code==403
     pid=post(c,'places',**data).json['id']
     path='places/'+str(pid)
@@ -103,3 +120,30 @@ def test_moderation():
     assert pid in public()
     assert post(c,path,listed=False,rate=35).status_code==200
     assert pid not in public()
+
+
+def test_role_login_and_isolation():
+    for role in ('driver','owner','admin'):
+        assert app.test_client().get('/auth/'+role).status_code==200
+    c=app.test_client()
+    credentials=dict(email='owner@parkshare.test',password='temporary-test')
+    assert post(c,'login',**credentials).status_code==400
+    for role in ('admin','driver'):
+        assert post(c,'login',role=role,**credentials).status_code==401
+    assert c.get('/dashboard').status_code==302
+    places=[]
+    for account in ('owner','owner2','owner3'):
+        scoped=login('owner',account).get('/api/state').json['places']
+        assert len(scoped)==1
+        places.append(scoped[0]['id'])
+    assert len(set(places))==3
+    assert post(login('owner','owner2'),'places/1',listed=False,rate=18).status_code==403
+
+def test_database_state_guards():
+    b=reserve(login('driver'),4,'TEMP14').json['id']
+    for statement in ("UPDATE payments SET state='refunded' WHERE booking_id=%s",
+                      "UPDATE bookings SET status='parked' WHERE id=%s"):
+        with pytest.raises(DatabaseError) as exc:
+            with db.transaction() as c:
+                c.execute(statement,(b,))
+        assert exc.value.errno==3819

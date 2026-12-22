@@ -108,11 +108,12 @@ def roles(*allowed):
 
 @app.get('/')
 @app.get('/auth')
+@app.get('/auth/<any(driver,owner,admin):portal>')
 @app.get('/dashboard')
-def page():
+def page(portal=None):
     if request.path=='/dashboard' and not g.user:
         return redirect('/auth')
-    if request.path=='/auth' and g.user:
+    if (request.path=='/auth' or portal) and g.user:
         return redirect('/dashboard')
     return render_template('index.html',user=g.user)
 
@@ -132,17 +133,18 @@ def auth(mode):
     pw=g.data.get('password')
     require(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',email),'Enter a valid email address.')
     require(isinstance(pw,str) and 8<=len(pw)<=128,'Use 8 to 128 characters for the password.')
+    role=g.data.get('role')
+    require(role in ('driver','owner','admin'),'Select a sign-in option.')
     with transaction() as c:
         if mode=='signup':
-            role=g.data.get('role')
             require(role in ('driver','owner'),'Choose driver or owner.',403)
             c.execute('INSERT INTO users(role,email,name,password_hash) VALUES(%s,%s,%s,%s)',
                       (role,email,text('name',70,2),generate_password_hash(pw)))
             uid=c.lastrowid
         else:
-            user=one(c,'SELECT id,password_hash FROM users WHERE email=%s',(email,))
+            user=one(c,'SELECT id,password_hash FROM users WHERE email=%s AND role=%s',(email,role))
             matched=check_password_hash(user['password_hash'] if user else DUMMY,pw)
-            require(matched and user,'Email or password incorrect.',401)
+            require(matched and user,'Check your sign-in role, email and password.',401)
             uid=user['id']
     session.clear()
     session['uid']=uid
@@ -183,10 +185,16 @@ def state():
            AND b.status IN ('reserved','parked') AND b.starts<%s AND b.ends>%s) busy,
            EXISTS(SELECT 1 FROM bookings b WHERE b.slot_id=s.id AND b.status='parked') parked
            FROM slots s JOIN places p ON p.id=s.place_id WHERE {where} ORDER BY s.id""",(end,start,*args))
+        by_place={}
+        for slot in slots:
+            by_place.setdefault(slot['place_id'],[]).append(slot)
         for p in places:
-            p['slots']=[s for s in slots if s['place_id']==p['id']]
+            p['slots']=by_place.get(p['id'],[])
             p['open']=within(p,start,end)
-            p['free']=sum(bool(s['enabled'] and not s['busy']) for s in p['slots']) if p['open'] else 0
+            p['free']=sum(1 for s in p['slots'] if s['enabled'] and not s['busy']) if p['open'] else 0
+            if role=='guest':
+                for field in ('slots','owner_id','saved','host','moderation','listed'):
+                    p.pop(field,None)
         result=dict(places=places,at=start,end=end,now=now(),amenities=rows(c,'SELECT * FROM amenities ORDER BY id'))
         if role=='guest':
             return result
@@ -310,7 +318,7 @@ def change(bid,action):
             c.execute("UPDATE payments SET state='refunded',refunded_at=NOW() WHERE booking_id=%s",(bid,))
         elif action=='arrive':
             require(b['status']=='reserved' and b['starts']<=current<b['ends'],'Check in during your reservation.',409)
-            c.execute("UPDATE bookings SET status='parked',arrived_at=NOW() WHERE id=%s",(bid,))
+            c.execute("UPDATE bookings SET status='parked',arrived_at=%s WHERE id=%s",(current,bid))
         elif action=='leave':
             require(b['status']=='parked','This car is not checked in.',409)
             c.execute("UPDATE bookings SET status='completed',left_at=LEAST(ends,NOW()) WHERE id=%s",(bid,))
