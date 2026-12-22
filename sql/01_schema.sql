@@ -17,6 +17,7 @@ CREATE TABLE places (
   id INT AUTO_INCREMENT PRIMARY KEY,
   owner_id INT NOT NULL,
   name VARCHAR(80) NOT NULL,
+  space_type ENUM('private_home','private_garage','gym_fitness','business_visitor','campus','community_venue') NOT NULL DEFAULT 'private_home',
   address VARCHAR(180) NOT NULL,
   lat DECIMAL(9,6) NOT NULL CHECK(lat BETWEEN -90 AND 90),
   lng DECIMAL(9,6) NOT NULL CHECK(lng BETWEEN -180 AND 180),

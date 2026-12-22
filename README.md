@@ -4,21 +4,27 @@ A DBMS mini project for booking privately owned parking spaces. The service runs
 
 ## Start here
 
-1. Double-click **Start ParkShare.command**. Open the local link above.
+1. On macOS/Linux, double-click **Start ParkShare.command**. On Windows, run `.Start ParkShare.ps1` in PowerShell. If port 5010 is busy, use `.Start ParkShare.ps1 -Port 5011`. Open the local link above.
 2. Choose **Driver**, **Owner** or **Admin** on the sign-in screen. Select **Sign up as driver** to create the first driver. **Demo Logins.txt** contains three owner logins and one administrator login. Credentials only work under their assigned role. To show multiple sessions side by side, use separate browser profiles.
-3. Use **Stop ParkShare.command** to stop the web and database servers. Restarting preserves data.
+3. Use **Stop ParkShare.command** or **Stop ParkShare.ps1** to stop the web and database servers. Restarting preserves data.
 
-The launchers expect Python 3.11 or newer and MySQL server and client tools on the Mac PATH. The first start installs Python packages into `.venv`, initializes a socket-only server under `.runtime` and seeds `parkshare_db`. It needs no system MySQL account. The frontend modules, font, icons and local streets are bundled. WebGL 2 enables animated cars. Static renders cover browsers without WebGL.
+The launchers expect Python 3.11 or newer. On macOS/Linux they use a private Unix-socket MySQL server. On Windows, the PowerShell launcher uses MySQL 8 at its standard installation path and a private TCP port (`127.0.0.1:3310`), so it does not require or modify a system MySQL account. The first start initializes the local server under `.runtime` and seeds `parkshare_db`. The frontend modules, font, icons and local streets are bundled. WebGL 2 enables animated cars. Static renders cover browsers without WebGL.
 
 ## Starting inventory
 
-A new installation starts with 15 bays across three fictional places near BMSIT, Yelahanka in Bengaluru. There are no sample drivers, vehicles, reservations, payments, reviews or reports. The overview initially shows just the spaces. Charts appear as reservations are made.
+A new installation starts with 36 bays across nine fictional demo spaces in Yelahanka, Nagenahalli, Avalahalli, Koramangala and Whitefield. Listings cover private homes, private garages, gyms, business visitor bays, campus parking and community venues. There are no sample drivers, vehicles, reservations, payments, reviews or reports. The overview initially shows just the spaces. Charts appear as reservations are made.
 
 | Sign-in ID | Property | Bays | Hourly rate |
 |---|---|---:|---:|
-| owner@parkshare.test | BMSIT Campus Parking | 6 | ₹15 |
-| owner2@parkshare.test | Avalahalli Garage | 4 | ₹25 |
-| owner3@parkshare.test | Nagenahalli Court | 5 | ₹20 |
+| owner@parkshare.test | BMSIT Student Bay | 6 | ₹15 |
+| owner2@parkshare.test | Avalahalli Greenview Garage | 4 | ₹25 |
+| owner3@parkshare.test | Nagenahalli Strength Lab | 5 | ₹20 |
+| owner3@parkshare.test | Shankar's Villa A12 | 2 | ₹18 |
+| owner@parkshare.test | Yelahanka Social Club Bay | 4 | ₹22 |
+| owner2@parkshare.test | Koramangala 5th Block Studio | 3 | ₹40 |
+| owner3@parkshare.test | Koramangala Fitness Hub | 4 | ₹30 |
+| owner@parkshare.test | ITPL Visitor Bay | 6 | ₹35 |
+| owner2@parkshare.test | Whitefield Garden Driveway | 2 | ₹28 |
 
 The administrator is admin@parkshare.test. All four passwords are generated locally on a fresh installation. No campus permission is implied. Start and stop preserve the current database. Changing the seed alone does not reset older installations.
 
