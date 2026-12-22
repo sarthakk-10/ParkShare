@@ -19,3 +19,10 @@ SELECT a.id,b.id FROM bookings a JOIN bookings b
  ON (a.slot_id=b.slot_id OR a.vehicle_id=b.vehicle_id) AND a.id<b.id
  AND a.starts<b.ends AND a.ends>b.starts WHERE a.status IN ('reserved','parked')
  AND b.status IN ('reserved','parked');
+-- Admin performance and feedback counts without personal details.
+SELECT day,orders,revenue,refunds,bays FROM daily_activity
+WHERE day BETWEEN CURDATE()-INTERVAL 6 DAY AND CURDATE() ORDER BY day;
+SELECT author_role,COUNT(*) AS ratings,ROUND(AVG(stars),1) AS mean_score
+FROM reviews GROUP BY author_role;
+SELECT author_role,COUNT(*) AS open_reports FROM complaints
+WHERE resolved_at IS NULL GROUP BY author_role;

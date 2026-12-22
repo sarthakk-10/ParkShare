@@ -1,3 +1,4 @@
+import {adminTabs,createAdmin} from './admin.js'
 import {mapView,center,local} from './map.js'
 const $=(s,p=document)=>p.querySelector(s), $$=(s,p=document)=>[...p.querySelectorAll(s)]
 const app=$('#app'), modal=$('#modal'), head=$('#head'), user=window.me, role=user?.role
@@ -119,10 +120,11 @@ function loginForm(){
 const tabs={
  driver:[['find','Find parking','search'],['bookings','My trips','ticket'],['saved','Saved','heart']],
  owner:[['overview','Overview','layout-dashboard'],['places','My spaces','parking-square'],['bookings','Bookings','calendar-days']],
- admin:[['overview','Overview','chart-column'],['places','Listings','map'],['bookings','Bookings','calendar-days'],['accounts','People','users'],['reports','Issues','flag']]
+ admin:adminTabs
 }
 function navigation(){
   if(!tabs[role].some(t=>t[0]===tab))tab=tabs[role][0][0]
+  if(role==='admin')return
   head.innerHTML=`<div class="wrap nav">${brand}<nav>${tabs[role].map(([k,t,ic])=>`<a class="${k===tab?'active':''}" href="#${k}">${icon(ic,17)}${t}</a>`).join('')}</nav>
   <div class="row"><div class="identity"><b>${esc(user.name)}</b><small>${role}</small></div><button class="round" data-do="logout" title="Sign out" aria-label="Sign out">${icon('log-out')}</button></div></div>`
 }
@@ -211,19 +213,24 @@ function detail(p){
 
 function bookingRow(b){
   const open=b.status==='reserved', parked=b.status==='parked'
+  const report=data.reports.find(r=>r.booking_id===b.id)
+  const canReview=b.status==='completed'&&b.arrived_at&&!(role==='driver'?b.stars:b.owner_stars)
   return `<article class="trip"><div class="between">${placeTitle(b)}${status(b.status)}</div>
     <p>${dt(b.starts)} → ${dt(b.ends)} IST</p>
     <p class="muted">#${b.id} · Bay ${b.label} · ${esc(b.plate)} · ${money(b.amount)} ${b.state}</p>
-    ${b.message?`<p class="note">Report · ${esc(b.message)} ${b.response?' — '+esc(b.response):' (open)'}</p>`:''}
+    <p class="muted">${role==='driver'?'Owner · '+esc(b.owner_name):'Driver · '+esc(b.driver_name)}</p>
+    ${b.cancel_reason?`<p class="note">${esc(b.cancel_reason)}</p>`:''}
+    ${b.stars?`<p class="feedback"><b>★ ${b.stars}/5 · Parking</b> ${esc(b.comment)}</p>`:''}
+    ${b.owner_stars?`<p class="feedback"><b>★ ${b.owner_stars}/5 · Driver</b> ${esc(b.owner_comment)}</p>`:''}
+    ${report?`<p class="note">Your complaint · ${esc(report.message)}<br>${report.response?'Admin reply · '+esc(report.response):'Awaiting admin review'}</p>`:''}
     <div class="row actions">
     ${open&&b.starts<=data.now?button('arrive','Check in','log-in','primary',b.id):''}
     ${parked?button('leave','Check out','log-out','primary',b.id):''}
     ${(open||parked)?button('directions','Directions','navigation','soft',b.id):''}
     ${button('ticket','Receipt','receipt','quiet',b.id)}
     ${open?button('cancel','Cancel','','quiet cancel',b.id):''}
-    ${role==='driver'&&!b.message?button('report','Report','','quiet',b.id):''}
-    ${role==='driver'&&b.status==='completed'&&b.arrived_at&&!b.stars?button('review','Review','star','soft',b.id):''}
-    ${role==='admin'&&b.message&&!b.response?button('resolve','Resolve','check','primary',b.id):''}</div></article>`
+    ${canReview?button('review',role==='driver'?'Rate parking':'Rate driver','star','soft',b.id):''}
+    ${!report?button('report',role==='driver'?'Report owner':'Report driver','flag','quiet',b.id):''}</div></article>`
 }
 function livePanel(){
   const b=data.bookings.find(x=>x.status==='parked')||data.bookings.find(x=>x.status==='reserved')
@@ -240,18 +247,18 @@ function liveView(){
   lastParked=current
 }
 function bookings(){
-  const reports=tab==='reports'
+  const title=role==='driver'?'My trips':'Bookings'
   if(!data.bookings.length){
-    app.innerHTML=`<div class="wrap dashboard"><h1>${reports?'Reported issues':role==='driver'?'My trips':'Bookings'}</h1>
-      <section class="empty empty-trips">${icon(reports?'flag':'ticket',32)}<h3>${reports?'No reports yet':'No reservations yet'}</h3>
+    app.innerHTML=`<div class="wrap dashboard"><h1>${title}</h1>
+      <section class="empty empty-trips">${icon('ticket',32)}<h3>No reservations yet</h3>
         ${role==='driver'?'<a class="btn primary" href="#find">Find parking</a>':'<a class="link" href="#places">View spaces</a>'}</section></div>`
     return
   }
-  const list=data.bookings.filter(b=>reports?b.message:filter==='all'||(filter==='active'?['reserved','parked'].includes(b.status):filter===b.status))
-  app.innerHTML=`<div class="wrap dashboard"><div class="between"><h1>${reports?'Reported issues':role==='driver'?'My trips':'Bookings'}</h1>
+  const list=data.bookings.filter(b=>filter==='all'||(filter==='active'?['reserved','parked'].includes(b.status):filter===b.status))
+  app.innerHTML=`<div class="wrap dashboard"><div class="between"><h1>${title}</h1>
     ${button('reload','Refresh','refresh-cw','soft')}</div>
-    <div class="tripgrid"><div>${reports?'':`<div class="row filters">${['all','active','completed','cancelled'].map(t=>button('filter',t,'',filter===t?'dark':'quiet',t)).join('')}</div>`}
-    ${list.map(bookingRow).join('')||empty(reports?'No parking issues to review.':'No reservations here yet.')}</div>
+    <div class="tripgrid"><div><div class="row filters">${['all','active','completed','cancelled'].map(t=>button('filter',t,'',filter===t?'dark':'quiet',t)).join('')}</div>
+    ${list.map(bookingRow).join('')||empty('No reservations here yet.')}</div>
     ${livePanel()}</div></div>`
   liveView()
 }
@@ -278,7 +285,7 @@ function overview(){
    ['car','Parked now',parked],['ticket','Reservations',b.filter(t=>t.status==='reserved').length]]
   const pending=p.filter(v=>v.moderation==='pending')
   app.innerHTML=`<div class="wrap dashboard"><div class="between"><div><small class="kicker">${role.toUpperCase()} WORKSPACE</small><h1>Overview</h1></div>
-    ${role==='owner'?button('add','List a space','plus','primary'):button('reload','Refresh','refresh-cw','soft')}</div>
+    ${button('add','List a space','plus','primary')}</div>
     ${pending.length?`<a class="note between" href="#places">${pending.length} listing${pending.length===1?'':'s'} awaiting approval ${icon('arrow-right')}</a>`:''}
     <div class="metrics">${metrics.map(([ic,t,v])=>`<article class="panel"><span>${icon(ic)}${t}</span><strong>${v}</strong></article>`).join('')}</div>
     <div class="charts"><div class="panel"><h3>Net revenue</h3><p class="muted">Simulated payments · Last 14 days</p><div class="plot"><canvas id="revenue"></canvas></div></div>${livePanel()}</div>
@@ -298,13 +305,12 @@ function overview(){
   else $('#breakdown').parentElement.innerHTML=empty('No bookings yet.')
 }
 function spaces(summary=false){
-  const owner=role==='owner'
-  app.innerHTML=`<div class="wrap dashboard"><div class="between"><div>${summary?'<small class="kicker">YELAHANKA · BENGALURU</small>':''}<h1>${summary?(owner?'Your parking spaces':'Parking spaces'):(owner?'My spaces':'Listing approvals')}</h1></div>${owner?button('add','List a space','plus','primary'):button('reload','Refresh','refresh-cw','soft')}</div>
+  app.innerHTML=`<div class="wrap dashboard"><div class="between"><div>${summary?'<small class="kicker">YELAHANKA · BENGALURU</small>':''}<h1>${summary?'Your parking spaces':'My spaces'}</h1></div>${button('add','List a space','plus','primary')}</div>
   <div class="cards">${[...data.places].sort((a,b)=>(b.moderation==='pending')-(a.moderation==='pending')).map(p=>`<article class="panel listing">
    <div class="between">${status(p.moderation)} <strong>${money(p.hourly_rate)}/hr</strong></div>
    ${placeTitle(p)}<p>${esc(p.host)} · ${p.listed?(p.moderation==='approved'?'Listed':p.moderation==='paused'?'Paused':'Awaiting approval'):'Hidden'}</p>
    ${summary?`<div class="availability"><span>${icon('parking-square',17)} ${p.slots.filter(s=>s.enabled).length} enabled bays</span><span>${p.opens===0&&p.closes===24?'Open 24 hours':clock(p.opens)+' – '+clock(p.closes)}</span></div>`:`<div class="baygrid">${p.slots.map(s=>`<span class="${s.parked?'parked':!s.enabled?'disabled':s.busy?'busy':''}">${s.parked?icon('car',16):s.label}</span>`).join('')}</div>`}
-   <div class="row actions">${owner?button('edit','Manage bays','settings-2','soft',p.id):`${p.moderation!=='approved'?button('approve','Approve','check','primary',p.id):''}${p.moderation!=='paused'?button('block','Pause','pause','quiet',p.id):''}`}
+   <div class="row actions">${button('edit','Manage bays','settings-2','soft',p.id)}
     ${button('route','Map','map-pin','quiet',p.id)}</div></article>`).join('')||empty('Add your first parking space.')}</div>
     ${!summary&&data.bookings.length?'<p class="muted tiny">Green = parked · Yellow = reserved in the next two hours · Grey = disabled</p>':''}</div>`
 }
@@ -327,9 +333,7 @@ function edit(p){
     <small>Changes apply to new reservations only. Existing tickets remain valid.</small>
     <b>Enabled bays</b><div class="checks">${p.slots.map(s=>`<label><input type="checkbox" name="slot" value="${s.id}" ${s.enabled?'checked':''}>${s.label}</label>`).join('')}</div>`,'Save changes','edit',p.id))
 }
-function accounts(){
-  app.innerHTML=`<div class="wrap dashboard"><h1>People</h1><section class="panel">${data.accounts.map(a=>`<div class="between line"><div><b>${esc(a.name)}</b><p>${esc(a.email)}</p></div>${status(a.role)}</div>`).join('')}</section></div>`
-}
+const admin=role==='admin'?createAdmin({world,app,head,user,brand,esc,icon,button,money,dt,clock,openDialog,form,modal,api,refresh,toast}):null
 async function refresh(){
   const n=++serial
   navigation()
@@ -344,9 +348,15 @@ async function refresh(){
     throw e
   }
   if(n!==serial)return
+  if(!next.bookings||next.role!==role){
+    app.replaceChildren();head.replaceChildren();modal.close()
+    return location.replace('/auth/'+role)
+  }
+  if(admin&&data&&admin.unchanged(next,tab))return
   data=next
   map?.destroy();map=null;fx?.();fx=null;charts.forEach(c=>c.destroy());charts=[]
-  ;({overview,bookings,places:spaces,accounts,reports:bookings,find:driver,saved:driver})[tab]()
+  if(admin){fx=admin.render(data,tab,charts);return}
+  ;({overview,bookings,places:spaces,find:driver,saved:driver})[tab]()
 }
 function search(){
   sessionStorage.setItem('yelahankaTrip',JSON.stringify(query))
@@ -361,6 +371,7 @@ async function action(type,id,btn){
 
   if(type==='password'){let input=$('[name=password]');input.type=input.type==='text'?'password':'text';return}
   if(type==='reload')return refresh()
+  if(type.startsWith('admin-'))return admin.action(type.slice(6),id)
   if(type==='clear'){query.where='';return search()}
   if(type==='locate')return locationRequest()
   if(type==='focus')return focus(id)
@@ -383,9 +394,14 @@ async function action(type,id,btn){
     await api('places/'+id,{moderation:type==='approve'?'approved':'paused'})
     await refresh();return toast('Listing status updated.')
   }
-  if(['report','resolve','review'].includes(type)){
-    const [title,key]=({report:['Report an issue','message'],resolve:['Resolve issue','response'],review:['Rate your visit','comment']})[type]
-    return openDialog(form(title,`${type==='review'?'<label>Stars<select name="stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>':''}<label>${type==='resolve'?esc(ticket(id).message):esc(ticket(id).name)}<textarea name="${key}" maxlength="${type==='review'?350:500}" required></textarea></label>`,'Submit',type,id))
+  if(type==='report'||type==='review'){
+    const review=type==='review', driver=role==='driver', b=ticket(id)
+    const title=review?(driver?'Rate parking':'Rate driver'):(driver?'Report owner':'Report driver')
+    const fields=review?`<label>Rating<select name="stars">${[5,4,3,2,1].map(n=>`<option value="${n}">${'★'.repeat(n)} · ${n} of 5</option>`).join('')}</select></label>`:''
+    return openDialog(form(title,`<p>${esc(b.name)} · #${b.id} · ${esc(b.plate)}<br>${driver?'Owner · '+esc(b.owner_name):'Driver · '+esc(b.driver_name)}</p>${fields}
+      <label>${review?'Comment':'What happened?'}<textarea name="${review?'comment':'message'}" maxlength="${review?350:500}" required></textarea></label>
+      <small>${review?'Both people on the booking and the admin can read this review. You can submit it once.':'Only you and the admin can see this complaint. Look here for the reply.'}</small>`,
+      review?'Submit review':'Send complaint',type,id))
   }
   if(type==='cancel'||type==='leave'){
     const b=ticket(id)
@@ -397,6 +413,7 @@ async function action(type,id,btn){
 }
 async function submit(f){
   const fd=new FormData(f),obj=Object.fromEntries(fd),type=f.dataset.form,id=f.dataset.id
+  if(type.startsWith('admin-'))return admin.submit(type.slice(6),id,obj)
   if(type==='auth'){
     await api(signup?'signup':'login',obj)
     return location.assign('/dashboard')
@@ -451,8 +468,8 @@ document.addEventListener('change',e=>{
 if(section==='/')landing()
 else if(section==='/auth'||section.startsWith('/auth/'))auth()
 else{
-  document.body.className='portal'
+  document.body.className=admin?'portal administration':'portal'
   window.addEventListener('hashchange',()=>{modal.close();tab=location.hash.slice(1);filter='all';refresh().catch(handle)})
   refresh().catch(handle)
-  setInterval(()=>{if(!document.hidden&&!modal.open&&['overview','bookings','places','reports'].includes(tab))refresh().catch(handle)},30000)
+  setInterval(()=>{if(!document.hidden&&!modal.open&&!document.activeElement.closest?.('.admin-tools')&&(admin||['overview','bookings','places'].includes(tab)))refresh().catch(handle)},30000)
 }

@@ -147,3 +147,101 @@ def test_database_state_guards():
             with db.transaction() as c:
                 c.execute(statement,(b,))
         assert exc.value.errno==3819
+
+def test_two_way_feedback_and_complaint_privacy():
+    driver,owner,admin=login('driver'),login('owner'),login('admin')
+    bid=reserve(driver,5,'RATING11').json['id']
+    path=f'bookings/{bid}/'
+    def rate(who,n):
+        return post(who,path+'review',stars=n,comment=f'{n} stars <test>')
+    assert rate(owner,5).status_code==409
+    assert post(driver,path+'arrive').status_code==200
+    assert post(owner,path+'leave').status_code==200
+    assert rate(login('owner','owner2'),5).status_code==404
+    assert rate(login('driver'),3).status_code==404
+    assert rate(admin,4).status_code==403
+    assert rate(owner,0).status_code==400
+    assert rate(driver,5).status_code==200
+    assert rate(owner,1).status_code==200
+    assert rate(owner,3).status_code==409
+    assert rate(driver,3).status_code==409
+    for who,msg in ((driver,'Owner issue'),(owner,'Driver issue')):
+        assert post(who,path+'report',message=msg).status_code==200
+        assert post(who,path+'report',message=msg).status_code==409
+    def reports(who):
+        return [r for r in who.get('/api/state').json['reports'] if r['booking_id']==bid]
+    assert len(reports(admin))==2
+    assert not reports(login('owner','owner2'))
+    assert post(admin,path+'resolve',author_role='owner',response='Contacted').status_code==200
+    assert post(admin,path+'resolve',author_role='owner',response='Changed').status_code==409
+    assert [r['message'] for r in reports(driver)]==['Owner issue']
+    assert reports(driver)[0]['response'] is None
+    assert [r['message'] for r in reports(owner)]==['Driver issue']
+    assert reports(owner)[0]['response']=='Contacted'
+    for who in (admin,owner,driver):
+        s=who.get('/api/state').json
+        visit,=[b for b in s['bookings'] if b['id']==bid]
+        assert visit['comment']=='5 stars <test>' and visit['owner_comment']=='1 stars <test>'
+        assert s['places'][0]['rating']==5
+    public=driver.get('/api/state?public=1').json
+    assert not {'reports','events','accounts','bookings'} & public.keys()
+
+
+def test_moderation_history_refund_and_account_access():
+    admin,driver=login('admin'),login('driver')
+    with driver.session_transaction() as session:
+        uid=session['uid']
+    path=f'accounts/{uid}/'
+    state=admin.get('/api/state').json
+    a=next(a for a in state['accounts'] if a['id']==uid)
+    admin_id=next(a['id'] for a in state['accounts'] if a['role']=='admin')
+    assert not {'password_hash','session_version'} & a.keys()
+    assert post(driver,path+'flag',reason='test').status_code==403
+    assert post(admin,f'accounts/{admin_id}/delete',reason='test').status_code==403
+    assert post(admin,path+'flag',reason=' ').status_code==400
+    assert post(admin,path+'flag',reason='Check account').status_code==200
+    assert post(admin,path+'flag',reason='Duplicate').status_code==409
+    assert post(admin,path+'clear',reason='Verified').status_code==200
+    bid=reserve(driver,6,'ACT101').json['id']
+    assert post(admin,path+'delete',reason='Review').status_code==409
+    assert post(admin,'accounts/1/suspend',reason='Active booking').status_code==409
+    cancel=f'bookings/{bid}/cancel'
+    assert post(admin,cancel).status_code==400
+    assert post(admin,cancel,reason='Parking closed').status_code==200
+    assert post(admin,cancel,reason='Duplicate').status_code==409
+    visit=driver.get('/api/state').json['bookings'][0]
+    assert visit['state']=='refunded' and visit['cancel_reason']=='Parking closed'
+    assert visit['cancelled_by']==admin_id
+    credentials=dict(role='driver',email=a['email'],password='valid-pass')
+    assert post(admin,path+'suspend',reason='Disabled').status_code==200
+    assert post(app.test_client(),'login',**credentials).status_code==403
+    assert post(admin,path+'restore',reason='Approved').status_code==200
+    assert driver.get('/dashboard').status_code==302
+    assert post(driver,'login',**credentials).status_code==200
+    assert post(admin,path+'delete',reason='Requested').status_code==200
+    assert post(driver,'book').status_code==401
+    assert post(driver,'login',**credentials).status_code==403
+    updated=admin.get('/api/state').json
+    assert len([e for e in updated['events'] if e['account_id']==uid])==5
+    assert 'events' not in login('owner').get('/api/state').json
+    assert next(b for b in updated['bookings'] if b['id']==bid)['status']=='cancelled'
+    totals=updated['sales'][-1]
+    old=state['sales'][-1] if state['sales'] else dict(revenue=0,orders=0,refunds=0,bays=0)
+    assert totals['revenue']==old['revenue'] and totals['bays']==old['bays']
+    assert totals['refunds']==old['refunds']+30 and totals['orders']==old['orders']+1
+
+
+def test_disabled_owner_visibility():
+    owner,driver,admin=login('owner','owner3'),login('driver'),login('admin')
+    p=owner.get('/api/state').json['places'][0]
+    path=f"accounts/{p['owner_id']}/"
+    assert post(admin,path+'delete',reason='Owner request').status_code==200
+    assert owner.get('/dashboard').status_code==302
+    assert p['id'] not in [x['id'] for x in driver.get('/api/state').json['places']]
+    assert post(driver,'book',place=p['id'],slot=p['slots'][0]['id'],plate='TEST12',
+                hours=1,method='Card',rate=p['hourly_rate']).status_code==409
+    with db.transaction() as c:
+        c.callproc('available_slots',(p['id'],db.now(),db.now()+timedelta(hours=1)))
+        assert not next(c.stored_results()).fetchall()
+    assert post(admin,path+'restore',reason='Reactivated').status_code==200
+    assert p['id'] in [x['id'] for x in driver.get('/api/state').json['places']]

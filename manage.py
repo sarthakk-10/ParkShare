@@ -54,7 +54,7 @@ def prepare(folder,root_pw,app_pw,passwords):
         cur.execute("CREATE USER IF NOT EXISTS 'parkshare'@'localhost' IDENTIFIED BY %s",(app_pw,))
         cur.execute("GRANT SELECT,INSERT,UPDATE,DELETE,EXECUTE ON parkshare_db.* TO 'parkshare'@'localhost'")
         cur.execute('CREATE TABLE IF NOT EXISTS migrations (version INT PRIMARY KEY)')
-        for num,file in [(1,'01_schema.sql'),(2,'02_logic.sql'),(4,'04_integrity.sql')]:
+        for num,file in [(1,'01_schema.sql'),(2,'02_logic.sql'),(4,'04_integrity.sql'),(5,'05_admin.sql')]:
             cur.execute('SELECT version FROM migrations WHERE version=%s',(num,))
             if cur.fetchone():
                 continue

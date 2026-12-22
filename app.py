@@ -83,7 +83,9 @@ def before():
         require(isinstance(g.data,dict))
     if session.get('uid'):
         with transaction() as c:
-            g.user=one(c,'SELECT id,name,email,role FROM users WHERE id=%s',(session['uid'],))
+            g.user=one(c,"""SELECT id,name,email,role FROM users
+                WHERE id=%s AND session_version=%s AND account_state IN ('active','flagged')""",
+                (session['uid'],session.get('version',0)))
         if not g.user:
             session.clear()
 
@@ -135,6 +137,7 @@ def auth(mode):
     require(isinstance(pw,str) and 8<=len(pw)<=128,'Use 8 to 128 characters for the password.')
     role=g.data.get('role')
     require(role in ('driver','owner','admin'),'Select a sign-in option.')
+    version=0
     with transaction() as c:
         if mode=='signup':
             require(role in ('driver','owner'),'Choose driver or owner.',403)
@@ -142,12 +145,14 @@ def auth(mode):
                       (role,email,text('name',70,2),generate_password_hash(pw)))
             uid=c.lastrowid
         else:
-            user=one(c,'SELECT id,password_hash FROM users WHERE email=%s AND role=%s',(email,role))
+            user=one(c,'SELECT id,password_hash,session_version,account_state FROM users WHERE email=%s AND role=%s',(email,role))
             matched=check_password_hash(user['password_hash'] if user else DUMMY,pw)
             require(matched and user,'Check your sign-in role, email and password.',401)
-            uid=user['id']
+            require(user['account_state'] in ('active','flagged'),'This account is disabled. Contact an administrator.',403)
+            uid,version=user['id'],user['session_version']
     session.clear()
     session['uid']=uid
+    session['version']=version
     return dict(ok=True)
 
 def expire(c):
@@ -156,11 +161,14 @@ def expire(c):
        left_at=IF(arrived_at IS NULL,NULL,ends)
        WHERE status IN ('reserved','parked') AND ends<=NOW()""")
 
-def scope(alias='p'):
+PUBLIC_PLACES="""p.listed AND p.moderation='approved' AND EXISTS (
+    SELECT 1 FROM users host WHERE host.id=p.owner_id AND host.account_state IN ('active','flagged'))"""
+
+def scope():
     if not g.user or g.user['role']=='driver':
-        return f"{alias}.listed AND {alias}.moderation='approved'",()
+        return PUBLIC_PLACES,()
     if g.user['role']=='owner':
-        return f'{alias}.owner_id=%s',(g.user['id'],)
+        return 'p.owner_id=%s',(g.user['id'],)
     return '1=1',()
 
 @app.get('/api/state')
@@ -172,13 +180,13 @@ def state():
         expire(c)
         where,args=scope()
         if request.args.get('public'):
-            where,args="p.listed AND p.moderation='approved'",()
+            where,args=PUBLIC_PLACES,()
             role='guest'
         places=rows(c,f"""SELECT p.*,u.name AS host,
           (SELECT GROUP_CONCAT(a.name ORDER BY a.id SEPARATOR ', ') FROM place_amenities x
            JOIN amenities a ON x.amenity_id=a.id WHERE x.place_id=p.id) amenities,
           (SELECT ROUND(AVG(r.stars),1) FROM reviews r JOIN bookings b ON b.id=r.booking_id
-              JOIN slots s ON s.id=b.slot_id WHERE s.place_id=p.id) rating,
+              JOIN slots s ON s.id=b.slot_id WHERE s.place_id=p.id AND r.author_role='driver') rating,
           EXISTS(SELECT 1 FROM favorites f WHERE f.driver_id=%s AND f.place_id=p.id) saved
           FROM places p JOIN users u ON u.id=p.owner_id WHERE {where} ORDER BY p.id""",(uid,*args))
         slots=rows(c,f"""SELECT s.*,EXISTS(SELECT 1 FROM bookings b WHERE b.slot_id=s.id
@@ -200,16 +208,26 @@ def state():
             return result
         cond,params={'driver':('driver_id=%s',(uid,)),'owner':('owner_id=%s',(uid,)),
                      'admin':('1=1',())}[role]
+        result['role']=role
         result['bookings']=rows(c,f"""SELECT * FROM reservations WHERE {cond}
             ORDER BY FIELD(status,'parked','reserved','completed','cancelled'),
             IF(status='reserved',UNIX_TIMESTAMP(starts),-UNIX_TIMESTAMP(starts))""",params)
+        # Only the author and admins see the complaint and its private resolution.
+        report_filter="1=1" if role=='admin' else f"r.{cond} AND c.author_role='{role}'"
+        result['reports']=rows(c,f"""SELECT c.* FROM complaints c JOIN reservations r ON r.id=c.booking_id
+            WHERE {report_filter} ORDER BY c.id DESC""",params)
         if role=='driver':
             result['vehicles']=rows(c,'SELECT plate FROM vehicles WHERE driver_id=%s ORDER BY id DESC',(uid,))
-        else:
+        elif role=='owner':
             result['sales']=rows(c,f"""SELECT day,SUM(revenue) revenue,SUM(refunds) refunds,SUM(orders) orders
                FROM daily_sales WHERE {cond} AND day>=CURDATE()-INTERVAL 13 DAY GROUP BY day ORDER BY day""",params)
         if role=='admin':
-            result['accounts']=rows(c,'SELECT id,name,email,role,created_at FROM users ORDER BY id DESC')
+            result['sales']=rows(c,"""SELECT * FROM daily_activity
+              WHERE day BETWEEN CURDATE()-INTERVAL 29 DAY AND CURDATE() ORDER BY day""")
+            result['accounts']=rows(c,"""SELECT id,name,email,role,created_at,account_state
+              FROM users ORDER BY id DESC""")
+            result['vehicles']=rows(c,'SELECT driver_id,plate FROM vehicles ORDER BY id DESC')
+            result['events']=rows(c,'SELECT * FROM account_events ORDER BY id DESC')
         return result
 
 def within(p,start,end):
@@ -285,6 +303,10 @@ def book():
         p=one(c,"SELECT * FROM places WHERE id=%s FOR UPDATE",(number(d.get('place')),))
         require(p and p['listed'] and p['moderation']=='approved' and within(p,start,end),
                 'Space unavailable during these hours.',409)
+        # Serialize new reservations with account suspensions and deletions.
+        parties=rows(c,"""SELECT id FROM users WHERE id IN (%s,%s)
+            AND account_state IN ('active','flagged') FOR SHARE""",(p['owner_id'],g.user['id']))
+        require(len(parties)==2,'An account is disabled. Refresh to see available spaces.',409)
         require(number(d.get('rate'),1,10000)==p['hourly_rate'],'Price changed. Refresh and confirm again.',409)
         slot=one(c,"SELECT id FROM slots WHERE place_id=%s AND id=%s AND enabled FOR UPDATE",
                  (p['id'],number(d.get('slot'))))
@@ -314,6 +336,9 @@ def change(bid,action):
         current=now()
         if action=='cancel':
             require(b['status']=='reserved' and current<b['ends'],'Only unused, unexpired bookings can be cancelled.',409)
+            reason=text('reason',500,3) if role=='admin' else 'Cancelled by '+role
+            c.execute('INSERT INTO cancellations(booking_id,actor_id,reason) VALUES(%s,%s,%s)',
+                      (bid,uid,reason))
             c.execute("UPDATE bookings SET status='cancelled' WHERE id=%s",(bid,))
             c.execute("UPDATE payments SET state='refunded',refunded_at=NOW() WHERE booking_id=%s",(bid,))
         elif action=='arrive':
@@ -322,18 +347,52 @@ def change(bid,action):
         elif action=='leave':
             require(b['status']=='parked','This car is not checked in.',409)
             c.execute("UPDATE bookings SET status='completed',left_at=LEAST(ends,NOW()) WHERE id=%s",(bid,))
-        elif action=='review' and role=='driver':
+        elif action=='review' and role in ('driver','owner'):
             require(b['status']=='completed' and b['arrived_at'],'Review a completed visit.',409)
-            c.execute("INSERT INTO reviews(booking_id,stars,comment) VALUES(%s,%s,%s)",
-                      (bid,number(g.data.get('stars'),1,5),text('comment',350)))
-        elif action=='report' and role=='driver':
-            c.execute('INSERT INTO complaints(booking_id,message) VALUES(%s,%s)',(bid,text('message',500)))
+            c.execute("INSERT INTO reviews(booking_id,author_role,stars,comment) VALUES(%s,%s,%s,%s)",
+                      (bid,role,number(g.data.get('stars'),1,5),text('comment',350)))
+        elif action=='report' and role in ('driver','owner'):
+            c.execute("INSERT INTO complaints(booking_id,author_role,message) VALUES(%s,%s,%s)",
+                      (bid,role,text('message',500)))
         elif action=='resolve' and role=='admin':
+            author=g.data.get('author_role','driver')
+            require(author in ('driver','owner'))
             c.execute("""UPDATE complaints SET response=%s,resolved_by=%s,resolved_at=NOW()
-                WHERE booking_id=%s AND resolved_at IS NULL""",(text('response',500),uid,bid))
+                WHERE booking_id=%s AND author_role=%s AND resolved_at IS NULL""",
+                (text('response',500),uid,bid,author))
             require(c.rowcount==1,'No open report.',409)
         else:
             raise Problem('Action not allowed.',403)
+        return dict(ok=True)
+
+# Flags are internal warnings. Suspending or deleting disables login and discovery.
+TRANSITIONS={
+    'active':{'flag':'flagged','suspend':'suspended','delete':'deleted'},
+    'flagged':{'clear':'active','suspend':'suspended','delete':'deleted'},
+    'suspended':{'restore':'active','delete':'deleted'},
+    'deleted':{'restore':'active'},
+}
+
+@app.post('/api/accounts/<int:uid>/<action>')
+@roles('admin')
+def moderate(uid,action):
+    reason=text('reason',500,3)
+    with transaction() as c:
+        user=one(c,'SELECT role,account_state FROM users WHERE id=%s FOR UPDATE',(uid,))
+        require(user,'Account not found.',404)
+        require(user['role']!='admin','Administrator accounts are protected.',403)
+        old=user['account_state']
+        target=TRANSITIONS[old].get(action)
+        require(target,'This action is unavailable for the current account status.',409)
+        disable=target in ('suspended','deleted')
+        if disable:
+            active=one(c,"""SELECT id FROM reservations WHERE (owner_id=%s OR driver_id=%s)
+                AND status IN ('reserved','parked') AND ends>NOW() LIMIT 1""",(uid,uid))
+            require(not active,'Cancel unused bookings or check out parked cars before disabling this account.',409)
+        c.execute("""UPDATE users SET account_state=%s,session_version=session_version+%s
+                     WHERE id=%s""",(target,int(disable),uid))
+        c.execute("""INSERT INTO account_events(account_id,admin_id,previous_state,new_state,reason)
+                     VALUES(%s,%s,%s,%s,%s)""",(uid,g.user['id'],old,target,reason))
         return dict(ok=True)
 
 if __name__=='__main__':

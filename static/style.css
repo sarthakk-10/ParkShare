@@ -336,3 +336,7 @@ h3{font-size:17px}
 @media(max-width:365px){.hostlink{display:none}}
 #mapcard .total-time{display:block;font-size:11px;text-align:right;white-space:nowrap;margin-top:3px;font-weight:600}
 @media(max-width:680px){.studio .world{left:42%}.studio h1{font-size:clamp(22px,6.6vw,28px)}}
+
+.trip .feedback,.trip .note{overflow-wrap:anywhere;white-space:pre-wrap}
+.trip .feedback{padding:12px 0 0;border-top:1px solid var(--line);margin-top:14px}
+.feedback b{color:#95601c;margin-right:6px}

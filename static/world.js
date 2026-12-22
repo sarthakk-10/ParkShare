@@ -138,10 +138,93 @@ function park(v,t,sign){
   v.pose(sign*(-4.29+2.47*move+1.82*Math.sin(turn*pi/2)),2.04-1.75*(1-Math.cos(turn*pi/2))-1.43*drive,
     sign===1?turn*pi/2:pi-turn*pi/2)
 }
-export function scene(host,mode='hero',color=blue){
+// Layout is schematic. The bay colours and parked cars come from current reservations.
+function parkingDeck(root,bays){
+  const count=bays.length, width=Math.max(15,2.52*count+5.1), edge=width/2
+  const surface=0x34425b, rim=0x8da3bc, light=0xe2edf5, yellow=0xfebb38
+  const levels={free:0x138a7b,reserved:0xcc8221,parked:0x395ce0,offline:0x515c6e}
+  // Stacked concrete, illuminated rim, asphalt, kerbs and a drive-through lane.
+  box(root,0x172341,0,-.57,0,width,.88,9.5,.33)
+  box(root,0x6cd4c2,0,-.41,0,width+.05,.14,9.51,.07)
+  box(root,rim,0,-.25,0,width+.08,.33,9.57,.15)
+  box(root,surface,0,-.12,0,width,.24,9.48,.11)
+  box(root,light,0,.065,-3.84,width-.12,.2,1.63,.09)
+  box(root,light,0,.055,4.34,width-.1,.18,.68,.08)
+  for(let x=-edge+.58;x<edge;x+=1.34)box(root,0x99adbd,x,.16,4.34,.027,.025,.67)
+  for(let x=-edge+1;x<edge-.55;x+=1.32)box(root,0xbac6d3,x,.012,3.8,.69,.02,.062)
+  const cars=[]
+  for(const [i,bay] of bays.entries()){
+    const x=(i-(count-1)/2)*2.52, y=.03
+    box(root,levels[bay.leaving?'free':bay.state],x,y,-1.06,2.37,.04,3.84,.02)
+    for(const d of [-1,1])box(root,light,x+d*1.23,y,-1.06,.062,.055,3.92)
+    for(let n=-2;n<=2;n++)box(root,n%2?yellow:ink,x+n*.33,.119,-2.78,.33,.2,.22,.022)
+    // Painted bay identifiers sit under the cars. Status lights remain visible.
+    const tag=group(root,x,.076,-.96)
+    for(const [j,c] of [...bay.label.slice(-3)].entries())label(tag,c,(j-1)*.51,0,0,.94,true)
+    box(root,0x15233b,x,.07,1.055,1.8,.08,.185,.036)
+    const glow=new T.MeshBasicMaterial({color:({free:0x8dffcf,reserved:0xffc34b,parked:0x93adff,offline:0x6a7385})[bay.leaving?'free':bay.state]})
+    box(root,glow,x,.113,1.055,1.54,.025,.103)
+    if(bay.state==='parked'){
+      const v=car(root,[white,blue,gold][i%3],i%2===0)
+      v.pose(x,-1.06,-pi/2)
+      cars.push([v,x,bay.entering,bay.leaving])
+    }
+  }
+  for(let i=0;i<6;i++)box(root,light,-edge+1.35,.025,1.35+i*.44,1.32,.019,.19)
+  for(const x of [-edge+3.28,edge-3.25]){
+    box(root,light,x,.031,2.59,1.72,.021,.125)
+    for(const s of [-1,1])box(root,light,x+.64,.032,2.59+.19*s,.68,.028,.12).rotation.y=s*.68
+  }
+  for(const side of [-1,1]){
+    const x=side*(edge-1.16)
+    box(root,light,x,.106,-1.05,2,.22,3.9,.09)
+    box(root,0x488d79,x,.224,-1.05,1.76,.12,3.62,.06)
+    tree(root,x,-1.75,side===1?1.18:.94)
+    tree(root,x+.25*side,-3.82,.71)
+    for(let n=-1;n<=1;n++)put(root,new T.DodecahedronGeometry(.37),n?0x319874:0x74c775,x+n*.52,.51,.03)
+    for(let n=0;n<6;n++)box(root,n%2?ink:yellow,x-.8+n*.32,.155,.9,.32,.28,.17,.032)
+    const post=side*(edge-3.3)
+    cyl(root,ink,post,1.8,-3.99,.072,3.4)
+    box(root,ink,post,3.5,-3.42,.12,.125,1.23,.04)
+    box(root,ink,post,3.48,-2.74,.54,.18,.8,.062)
+    box(root,new T.MeshBasicMaterial({color:0xfff6c3}),post,3.373,-2.71,.44,.04,.64)
+  }
+  for(let i=0;i<5;i++)tree(root,(i-2)*(width-6)/5,-4.08,.46+.14*(i%2))
+  const x=-edge+1.15
+  cyl(root,ink,x,1.38,.09,.092,2.5)
+  const sign=group(root,x,2.84,.09)
+  sign.rotation.y=.35
+  box(sign,blue,0,0,0,1.59,1.59,.29,.16)
+  label(sign,'P',0,0,.158,1.5)
+  cone(root,edge-.64,1.38);cone(root,edge-1.33,1.38)
+  const auto=car(root,0xffb432)
+  const transition=cars.some(([, ,arriving,leaving])=>arriving||leaving)
+  const entrance=group(root,edge-1.99,.78,1.31)
+  box(root,ink,edge-1.99,.45,1.31,.35,.9,.38,.062)
+  box(root,yellow,edge-1.99,.83,1.31,.34,.18,.39,.029)
+  for(let i=0;i<8;i++)box(entrance,i%2?0xf65c3f:white,0,0,.172+.32*i,.132,.16,.322)
+  return {width,animate(t){
+    const time=transition?Math.max(0,t-2)%14:(t+2.4)%14
+    const approach=segment(time,0,6.5),depart=segment(time,7.2,11.4)
+    const lane=-edge+1.8+(width-6.12)*approach+2.57*depart
+    auto.o.scale.setScalar(segment(time,0,.99)-segment(time,10.1,11.43))
+    auto.pose(lane,2.61,0)
+    entrance.rotation.x=-1.49*(segment(time,5.9,7.5)-segment(time,11.5,13.1))
+    sign.position.y=2.84+.055*Math.sin(t*2.4)
+    for(const [v,x,enter,leave] of cars){
+      const motion=leave?segment(t,0,1.9):enter?1-segment(t,0,1.9):0
+      v.pose(x,-1.06+motion*3.5,-pi/2)
+      v.o.scale.setScalar(1-segment(motion,.65,1))
+    }
+    root.rotation.y=.025*Math.sin(t*.52)
+  }}
+}
+
+export function scene(host,mode='hero',color=blue,bays=[]){
   if(!host)return ()=>{}
   let renderer
-  const fallback=()=>{host.classList.add('still');host.style.backgroundImage='url(/static/'+(mode==='show'?'studio':'parking')+'.webp)'}
+  const deck=mode==='deck'
+  const fallback=()=>{host.classList.add('still');if(deck)return;host.style.backgroundImage='url(/static/'+(mode==='show'?'studio':'parking')+'.webp)'}
   try{renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power',preserveDrawingBuffer:true})}
   catch(e){fallback();return ()=>{}}
   host.append(renderer.domElement)
@@ -150,7 +233,9 @@ export function scene(host,mode='hero',color=blue){
   renderer.shadowMap.type=T.PCFSoftShadowMap
   const world=new T.Scene(),root=group(world),camera=new T.OrthographicCamera(-8,8,6,-6,.1,90)
   const show=mode==='show'
-  camera.position.set(9,13,17);camera.lookAt(0,show?.7:.71,0)
+  if(deck)camera.position.set(5.4,13.8,19)
+  else camera.position.set(9,13,17)
+  camera.lookAt(0,deck?.56:.71,0)
   world.add(new T.HemisphereLight(0xfffaff,0xd3dfff,2.15))
   const sun=new T.DirectionalLight(0xfff6df,2.38)
   world.add(sun);sun.position.set(-6,13,7);sun.castShadow=true
@@ -158,8 +243,13 @@ export function scene(host,mode='hero',color=blue){
   sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.00035;sun.shadow.normalBias=.019
   const sky=new T.DirectionalLight(0xb9d3ff,1.4)
   world.add(sky);sky.position.set(4,4,-8)
-  let animate
-  if(show){
+  let animate,lot
+  if(deck){
+    lot=parkingDeck(root,bays)
+    animate=lot.animate
+    Object.assign(sun.shadow.camera,{left:-15,right:15,top:13,bottom:-13})
+    sun.shadow.camera.updateProjectionMatrix()
+  }else if(show){
     cyl(root,0xb2c7f8,0,-.192,0,2.34,.32,2.34,72)
     cyl(root,0xf5f8ff,0,-.057,0,2.39,.11,2.39,72)
     cyl(root,blue,0,-.179,0,2.356,.038,2.356,72)
@@ -191,11 +281,11 @@ export function scene(host,mode='hero',color=blue){
       }
     }
   }
-  let visible=true,paused=reduced.matches,frame,last=0,time=paused&&mode!=='hero'?5:0,dirty=true
+  let visible=true,paused=reduced.matches||host.dataset.paused==='true',frame,last=0,time=paused&&mode!=='hero'?5:0,dirty=true
   const resize=new ResizeObserver(()=>{
     const w=host.clientWidth,h=host.clientHeight
     if(!w||!h)return
-    const span=Math.max(show?5.4:15.85,(show?4.13:11.32)*w/h)
+    const span=deck?Math.max(lot.width+2.85,12.05*w/h):Math.max(show?5.4:15.85,(show?4.13:11.32)*w/h)
     camera.left=-span/2;camera.right=span/2;camera.top=span*h/w/2;camera.bottom=-camera.top
     camera.updateProjectionMatrix()
     renderer.setSize(w,h);dirty=true
@@ -205,16 +295,23 @@ export function scene(host,mode='hero',color=blue){
   observer.observe(host)
   function loop(ms){
     frame=requestAnimationFrame(loop)
-    if(!visible||ms-last<33||(!dirty&&(paused||(!show&&mode!=='hero'&&time>4.3))))return
+    if(!visible||ms-last<33||(!dirty&&(paused||(!deck&&!show&&mode!=='hero'&&time>4.3))))return
     if(!paused)time+=Math.min(.075,(ms-last)/1000)
     last=ms
-    animate(time);renderer.render(world,camera);dirty=false
+    animate(time)
+    if(deck){offset+=(aim-offset)*.08;root.rotation.y+=offset}
+    renderer.render(world,camera);dirty=false
   }
   loop(0)
+  let offset=0,aim=0
+  if(deck){
+    host.onpointermove=e=>{aim=(e.offsetX/host.clientWidth-.5)*.085}
+    host.onpointerleave=()=>{aim=0}
+  }
   const control=host.parentNode.querySelector('[data-pause]')
   if(control){
     const update=()=>{control.innerHTML=window.icon(paused?'play':'pause');control.title=paused?'Play animation':'Pause animation';control.ariaLabel=control.title}
-    control.onclick=()=>{paused=!paused;update()}
+    control.onclick=()=>{paused=!paused;host.dataset.paused=String(paused);update()}
     update()
   }
   return ()=>{
